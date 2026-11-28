@@ -28,7 +28,8 @@ class Settings:
     slippage: float = 0.0005
 
     # Riesgo (el motor de riesgo es la única puerta hacia el bróker)
-    risk_per_trade_eur: float = 0.50
+    profile: str = "prudente"
+    risk_pct: float = 0.005  # riesgo por operación como fracción del capital ACTUAL (crece y decrece con él)
     max_open_positions: int = 2
     max_position_pct: float = 0.30
     max_exposure_pct: float = 0.60
@@ -58,22 +59,23 @@ class Settings:
     # Operativa real: NO existe bróker real en esta versión. Este valor no se lee de entorno a propósito.
     live_trading: bool = False
 
-    # Límites de lo que el usuario puede ajustar desde el panel (simulación)
+    # Lo que el usuario puede ajustar desde el panel (simulación)
     CAPITAL_RANGE = (50.0, 100000.0)
-    RISK_RANGE = (0.10, 5.0)
 
-    def apply_user(self, capital: float, risk_eur: float) -> None:
+    def apply_user(self, capital: float, profile: str) -> None:
         lo, hi = self.CAPITAL_RANGE
         if not lo <= capital <= hi:
             raise ValueError(f"El capital debe estar entre {lo:.0f} € y {hi:.0f} €")
-        lo, hi = self.RISK_RANGE
-        if not lo <= risk_eur <= hi:
-            raise ValueError(f"El riesgo por operación debe estar entre {lo:.2f} € y {hi:.2f} €")
-        if risk_eur > 0.05 * capital:
-            raise ValueError("El riesgo por operación no puede superar el 5 % del capital")
+        if profile not in PROFILES:
+            raise ValueError("Perfil desconocido")
+        p = PROFILES[profile]
         self.initial_capital = float(capital)
-        self.risk_per_trade_eur = float(risk_eur)
-        self.daily_loss_limit_eur = max(2.0, 4 * risk_eur)  # 4 operaciones perdedoras seguidas
+        self.profile = profile
+        self.risk_pct = p["risk_pct"]
+        self.max_position_pct = p["max_position_pct"]
+        self.max_exposure_pct = p["max_exposure_pct"]
+        self.max_drawdown_pct = p["max_drawdown_pct"]
+        self.daily_loss_limit_eur = p["daily_loss_pct"] * capital
 
     def validate(self) -> None:
         if self.infra_cost_eur + self.llm_budget_eur > self.monthly_budget_eur:
@@ -84,5 +86,16 @@ class Settings:
         if self.max_concurrent_agents < 1:
             raise ValueError("max_concurrent_agents debe ser >= 1")
 
+
+# Perfiles de riesgo. Todos SPOT, sin apalancamiento: la exposición nunca supera el capital.
+# Estudio con datos reales (cartera de 6 pares, 1 h, 104 días): prudente +0,09 €/día (caída máx. 10 %);
+# 1 %/50 % +0,13 €/día (caída 18 %); 2 % con posición completa PIERDE (−5,6 %); Monte Carlo: 10 % por operación
+# ≈ 40 % de probabilidad de perder la mitad en 90 días, 25 % ≈ 50 % de ruina. Por eso no hay perfil "agresivo".
+PROFILES = {
+    "prudente": dict(label="Prudente", risk_pct=0.005, max_position_pct=0.30, max_exposure_pct=0.60,
+                     max_drawdown_pct=0.10, daily_loss_pct=0.02),
+    "equilibrado": dict(label="Equilibrado", risk_pct=0.01, max_position_pct=0.50, max_exposure_pct=1.0,
+                        max_drawdown_pct=0.20, daily_loss_pct=0.04),
+}
 
 TF_SECONDS = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}

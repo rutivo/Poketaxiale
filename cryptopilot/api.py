@@ -36,7 +36,7 @@ class ConfirmIn(BaseModel):
 
 class SettingsIn(BaseModel):
     capital: float
-    risk_eur: float
+    profile: str = "prudente"
     confirm: str = ""
 
 
@@ -219,10 +219,11 @@ def create_app(s: Settings | None = None) -> FastAPI:
             raise HTTPException(400, "Cambiar el capital reinicia la simulación (lo anterior se archiva). "
                                      "Escribe REINICIAR para confirmar")
         try:
-            r = engine.reconfigure(b.capital, b.risk_eur)
+            r = engine.reconfigure(b.capital, b.profile)
         except ValueError as ex:
             raise HTTPException(400, str(ex))
-        bus.publish(dict(kind="system", message=f"Ajustes: capital {b.capital:.0f} €, riesgo {b.risk_eur:.2f} €/op"
+        bus.publish(dict(kind="system", message=f"Ajustes: capital {b.capital:.0f} €, perfil {b.profile} "
+                                                f"({r['risk_pct']:.1%} por operación)"
                                                 + (" · simulación reiniciada" if r["restarted"] else "")))
         return dict(ok=True, **r)
 

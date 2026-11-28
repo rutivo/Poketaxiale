@@ -218,23 +218,24 @@ def test_reconfigure_risk_and_capital_archives_not_deletes(engine):
     p = engine.market.last_price("BTC/EUR")
     assert engine.submit(OrderRequest("r1", "BTC/EUR", "BUY", p, p * 0.98, p * 1.05)).approved
     with pytest.raises(ValueError):
-        engine.reconfigure(100, 6.0)  # > 5 % del capital
-    r = engine.reconfigure(100, 2.0)  # solo riesgo: no reinicia
-    assert not r["restarted"] and engine.s.daily_loss_limit_eur == 8.0 and engine.open_trades()
-    r = engine.reconfigure(1000, 2.0)
+        engine.reconfigure(100, "agresivo")  # no existe
+    r = engine.reconfigure(100, "equilibrado")  # solo perfil: no reinicia
+    assert not r["restarted"] and engine.s.daily_loss_limit_eur == 4.0 and engine.open_trades()
+    r = engine.reconfigure(1000, "equilibrado")
     assert r["restarted"] and not engine.open_trades()
     assert engine.db.kv_get("cash") == 1000
     assert engine.db.one("SELECT COUNT(*) n FROM trades WHERE mode='archivo'")["n"] == 1  # archivado, no borrado
     assert engine.snapshot()["closed_trades"] == 0
     d = engine.risk.evaluate(OrderRequest("r2", "BTC/EUR", "BUY", p, p * 0.98, p * 1.05), engine.account("r2"))
-    assert d.approved and 1.9 < d.risk_eur <= 2.0 + 1e-9
+    assert d.approved and 9.9 < d.risk_eur <= 10.0 + 1e-9  # 1 % de 1.000 €
+    assert d.notional <= 500 + 1e-9  # máx. 50 % por posición, sin apalancamiento
     from cryptopilot.engine import Engine
     again = Engine(Settings(db_path=engine.s.db_path, data_source="synthetic", autostart=False), engine.db)
-    assert again.s.initial_capital == 1000 and again.s.risk_per_trade_eur == 2.0  # persiste
+    assert again.s.initial_capital == 1000 and again.s.profile == "equilibrado"  # persiste
 
 
 def test_api_settings_requires_confirmation(settings):
     with TestClient(create_app(settings)) as c:
-        assert c.post("/api/settings", json={"capital": 500, "risk_eur": 2}).status_code == 400
-        assert c.post("/api/settings", json={"capital": 500, "risk_eur": 2, "confirm": "REINICIAR"}).json()["restarted"]
+        assert c.post("/api/settings", json={"capital": 500, "profile": "equilibrado"}).status_code == 400
+        assert c.post("/api/settings", json={"capital": 500, "profile": "equilibrado", "confirm": "REINICIAR"}).json()["restarted"]
         assert c.get("/api/state").json()["settings"]["capital"] == 500

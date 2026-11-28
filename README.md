@@ -32,20 +32,19 @@ Validación en 4 tramos de tiempo consecutivos, nunca vistos al ajustar, con com
 
 En el mismo periodo, comprar y mantener perdió entre −9 % y −55 % en 5 de 6 pares. La estrategia «ruptura en tendencia» es la **candidata por defecto** del paper trading. Es prometedora pero **no está demostrada**: ningún par por separado supera aún el listón (3 de 4 tramos positivos). El paper trading sirve justo para confirmarlo o descartarla.
 
-## Capital y riesgo (ajustables en el panel)
+## Perfiles de riesgo (elegibles en el panel)
 
-En «Riesgo y protecciones → Ajustes de simulación» eliges el capital y el riesgo por operación (0,10–5 €, nunca más del 5 % del capital). La pérdida diaria máxima pasa a ser 4 veces el riesgo. Cambiar el capital reinicia la simulación; lo anterior se archiva.
+En «Riesgo y protecciones → Ajustes de simulación» eliges capital y perfil. El riesgo es un % del capital **actual** (crece si ganas, baja si pierdes). Siempre SPOT y sin apalancamiento. Cambiar el capital reinicia la simulación; lo anterior se archiva.
 
-Cartera simulada con datos reales (6 pares, una sola cuenta, velas de 1 h, 104 días, estrategia candidata):
+Cartera simulada con datos reales (6 pares, una cuenta, 100 €):
 
-| Capital | Riesgo/op | Resultado | Por día | Peor día | Caída máx. |
+| Perfil | Riesgo/op | Posición máx. | Freno | 1 h · 104 días | 4 h · 416 días |
 |---|---|---|---|---|---|
-| 100 € | 0,50 € | +9,34 € | +0,09 € | −1,50 € | 9,1 % |
-| 100 € | 2 € | +9,33 € | +0,09 € | −7,53 € | 10,1 % (salta el freno) |
-| 500 € | 2 € | +36,45 € | +0,35 € | −8,00 € | 7,7 % |
-| 1.000 € | 2 € | +36,87 € | +0,35 € | −8,00 € | 4,2 % |
+| Prudente | 0,5 % | 30 % | caída 10 % | **+0,09 €/día**, caída máx. 10 % | −0,004 €/día |
+| Equilibrado | 1 % | 50 % | caída 20 % | **+0,13 €/día**, caída máx. 18 % | −0,03 €/día |
+| (probado y descartado) 2 % todo el capital | 2 % | 100 % | 25 % | −0,05 €/día, caída 24 % | −0,06 €/día |
 
-Con velas de 4 h la misma estrategia **pierde** (−0,06 €/día con 1.000 €/2 €). Y esos 104 días son los mismos con los que se eligió la estrategia, así que el resultado es optimista. Conclusión: con 100 € subir el riesgo no aporta (lo limita el tamaño máximo de posición); para que 2 € de riesgo tengan efecto hacen falta unos 500 €.
+Monte Carlo (20.000 escenarios, 90 días, 100 €): con 10 % de riesgo por operación hay ~40 % de probabilidad de perder la mitad; con 25 %, ~50 % de ruina. **Ganar 10–15 €/día con 100 € no es alcanzable sin un riesgo de ruina muy alto**; por eso no existe un perfil agresivo. Las cifras de 1 h son optimistas (mismos datos con los que se eligió la estrategia).
 
 ## Arquitectura (mínima, un solo proceso)
 

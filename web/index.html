@@ -73,10 +73,10 @@
     <h3>Ajustes de simulación</h3>
     <form id="cfg" class="cfg">
       <label>Capital (€)<input id="cfg-cap" type="number" step="1" inputmode="decimal"></label>
-      <label>Riesgo por operación (€)<input id="cfg-risk" type="number" step="0.1" inputmode="decimal"></label>
+      <label>Perfil de riesgo<select id="cfg-risk"></select></label>
       <button class="btn">Guardar</button>
     </form>
-    <div class="muted" id="cfg-msg">Cambiar el capital reinicia la simulación; lo anterior se archiva, no se borra.</div>
+    <div class="muted" id="cfg-msg">Prudente: 0,5 % del capital por operación, freno al 10 % de caída. Equilibrado: 1 % por operación y posiciones de hasta la mitad del capital, freno al 20 %. Cambiar el capital reinicia la simulación; lo anterior se archiva.</div>
   </section>
 
   <section class="card">

@@ -8,7 +8,7 @@ import json
 import time
 
 from .broker import PaperBroker
-from .config import Settings
+from .config import PROFILES, Settings
 from .db import DB
 from .market import MarketData
 from .risk import Account, Decision, OrderRequest, RiskEngine
@@ -22,7 +22,7 @@ class Engine:
         self.db = db or DB(s.db_path)
         user = self.db.kv_get("user_settings")
         if user:
-            s.apply_user(user["capital"], user["risk_eur"])
+            s.apply_user(user["capital"], user.get("profile", "prudente"))
         self.market = MarketData(self.db, s)
         self.risk = RiskEngine(s)
         self.broker = PaperBroker(self.db, s)
@@ -132,11 +132,11 @@ class Engine:
         self.db.audit(actor, "EMERGENCY_OFF", "rearme manual")
 
     # ---------- Ajustes de simulación ----------
-    def reconfigure(self, capital: float, risk_eur: float, actor: str = "usuario") -> dict:
-        """Cambia riesgo (inmediato) y capital (reinicia la simulación). Nada se borra: se archiva."""
+    def reconfigure(self, capital: float, profile: str, actor: str = "usuario") -> dict:
+        """Cambia perfil (inmediato) y capital (reinicia la simulación). Nada se borra: se archiva."""
         old_cap = self.s.initial_capital
         probe = Settings(**{k: getattr(self.s, k) for k in self.s.__dataclass_fields__})
-        probe.apply_user(capital, risk_eur)  # valida antes de tocar nada
+        probe.apply_user(capital, profile)  # valida antes de tocar nada
         restarted = abs(capital - old_cap) > 1e-9
         if restarted:
             prices = self.prices()
@@ -148,11 +148,12 @@ class Engine:
                 self.db.kv_set("peak_equity", float(capital))
                 self.db.kv_set("paper_started", int(time.time()))
                 self.db.audit(actor, "SIM_RESTART", dict(old_capital=old_cap, capital=capital, archived=n))
-        self.s.apply_user(capital, risk_eur)
-        self.db.kv_set("user_settings", dict(capital=float(capital), risk_eur=float(risk_eur)))
-        self.db.audit(actor, "SETTINGS", dict(capital=capital, risk_eur=risk_eur,
+        self.s.apply_user(capital, profile)
+        self.db.kv_set("user_settings", dict(capital=float(capital), profile=profile))
+        self.db.audit(actor, "SETTINGS", dict(capital=capital, profile=profile,
                                               daily_loss=self.s.daily_loss_limit_eur))
-        return dict(restarted=restarted, capital=capital, risk_eur=risk_eur, daily_loss=self.s.daily_loss_limit_eur)
+        return dict(restarted=restarted, capital=capital, profile=profile, risk_pct=self.s.risk_pct,
+                    daily_loss=self.s.daily_loss_limit_eur, max_dd=self.s.max_drawdown_pct)
 
     # ---------- Vista para el panel ----------
     def snapshot(self) -> dict:
@@ -179,8 +180,8 @@ class Engine:
             kill_switch=bool(self.db.kv_get("kill_switch")), strategies=strategies,
             history=self.db.query("SELECT * FROM trades WHERE mode='paper' AND status='CLOSED' ORDER BY exit_ts DESC LIMIT 30"),
             signals=self.db.query("SELECT * FROM signals ORDER BY id DESC LIMIT 20"),
-            settings=dict(capital=self.s.initial_capital, risk_eur=self.s.risk_per_trade_eur,
-                          capital_range=self.s.CAPITAL_RANGE, risk_range=self.s.RISK_RANGE),
+            settings=dict(capital=self.s.initial_capital, profile=self.s.profile, risk_pct=self.s.risk_pct,
+                          profiles={k: v["label"] for k, v in PROFILES.items()}),
             limits=dict(risk_per_trade=self.risk.risk_budget(eq), daily_loss=self.s.daily_loss_limit_eur,
                         max_dd=self.s.max_drawdown_pct * 100, max_exposure=self.s.max_exposure_pct * eq,
                         max_open=self.s.max_open_positions),

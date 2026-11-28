@@ -48,8 +48,8 @@ class RiskEngine:
         self.s = s
 
     def risk_budget(self, equity: float) -> float:
-        # Riesgo elegido, reducido en proporción si el capital baja (nunca aumenta solo)
-        return max(0.0, self.s.risk_per_trade_eur * min(1.0, equity / self.s.initial_capital))
+        # Porcentaje fijo del capital actual: con 100 € y perfil prudente = 0,50 €
+        return max(0.0, self.s.risk_pct * equity)
 
     def round_trip_cost_pct(self) -> float:
         return 2 * (self.s.fee_rate + self.s.slippage)
