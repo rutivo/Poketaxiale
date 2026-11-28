@@ -113,6 +113,24 @@
   </section>
 
   <section class="card wide">
+    <div class="card-h"><h2>Binance Testnet · dinero de prueba</h2><span class="muted">Cada orden simulada se repite en el Testnet para comprobar la conexión real. Nunca Binance real.</span></div>
+    <div id="tn-status" class="muted">Cargando…</div>
+    <form id="tn-form" class="cfg" autocomplete="off">
+      <label>API Key del Testnet<input id="tn-key" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>Secret Key del Testnet<input id="tn-secret" type="password" autocomplete="off" spellcheck="false"></label>
+      <button class="btn">Guardar y probar</button>
+    </form>
+    <div class="ctrls" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
+      <button class="btn" id="tn-check">Comprobar conexión</button>
+      <button class="btn" id="tn-test">Probar orden (no se ejecuta)</button>
+      <button class="btn" id="tn-toggle">Activar espejo</button>
+      <button class="btn" id="tn-del">Borrar claves</button>
+    </div>
+    <div class="muted" id="tn-msg">Crea las claves gratis en <b>testnet.binance.vision</b> (inicia sesión con GitHub → «Generate HMAC_SHA256 Key»). No son las claves de tu Binance real. Se guardan solo en este PC.</div>
+    <div class="table"><table id="t-tn"></table></div>
+  </section>
+
+  <section class="card wide">
     <div class="card-h"><h2>Fases del proyecto</h2><span class="muted">Nunca se avanza sola</span></div>
     <div id="phases"></div>
   </section>

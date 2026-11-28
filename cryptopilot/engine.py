@@ -26,6 +26,9 @@ class Engine:
         self.market = MarketData(self.db, s)
         self.risk = RiskEngine(s)
         self.broker = PaperBroker(self.db, s)
+        from .testnet import TestnetMirror
+        self.testnet = TestnetMirror(self.db, s)
+        self.broker.on_fill = self.testnet.mirror
         if self.db.kv_get("cash") is None:
             self.db.kv_set("cash", s.initial_capital)
             self.db.kv_set("peak_equity", s.initial_capital)

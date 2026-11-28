@@ -40,6 +40,15 @@ class SettingsIn(BaseModel):
     confirm: str = ""
 
 
+class TestnetKeysIn(BaseModel):
+    api_key: str = Field(min_length=20, max_length=128)
+    secret: str = Field(min_length=20, max_length=128)
+
+
+class ToggleIn(BaseModel):
+    enabled: bool
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
@@ -256,6 +265,46 @@ def create_app(s: Settings | None = None) -> FastAPI:
     @app.get("/api/learning")
     def learning_summary():
         return learning.summary(engine)
+
+    # ---------- Testnet de Binance (dinero de prueba) ----------
+    from .testnet import TestnetError
+
+    @app.get("/api/testnet")
+    def testnet_status(check: bool = False):
+        return engine.testnet.status(check=check)
+
+    @app.post("/api/testnet/keys")
+    def testnet_keys(k: TestnetKeysIn):
+        try:
+            engine.testnet.save_keys(k.api_key, k.secret)
+        except TestnetError as ex:
+            raise HTTPException(400, str(ex))
+        st = engine.testnet.status(check=True)
+        return dict(ok=st["connected"], error=st["error"], balances=st["balances"], symbols=st["symbols"])
+
+    @app.delete("/api/testnet/keys")
+    def testnet_keys_delete():
+        engine.testnet.delete_keys()
+        return dict(ok=True)
+
+    @app.post("/api/testnet/enable")
+    def testnet_enable(t: ToggleIn):
+        try:
+            if t.enabled and not engine.testnet.status(check=True)["connected"]:
+                raise TestnetError(engine.testnet.last_error or "No se pudo conectar con el Testnet")
+            engine.testnet.set_enabled(t.enabled)
+        except TestnetError as ex:
+            raise HTTPException(400, str(ex))
+        bus.publish(dict(kind="system", message="Espejo en Testnet " + ("activado" if t.enabled else "desactivado")))
+        return dict(ok=True, enabled=t.enabled)
+
+    @app.post("/api/testnet/test-order")
+    def testnet_test_order():
+        try:
+            return engine.testnet.test_order()
+        except Exception as ex:
+            from .testnet import _friendly
+            raise HTTPException(400, _friendly(ex))
 
     @app.get("/api/agents")
     def agents():

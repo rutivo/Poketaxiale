@@ -70,6 +70,15 @@ Antes de cada compra y en cada vela con una posición abierta, los cinco agentes
 
 Ninguna regla «inteligente» mejoró a la estrategia sola, así que esas reglas **informan pero no vetan** (se marcan como «aviso»). El módulo de **Aprendizaje** mide en vivo si las predicciones aciertan, incluidas las decisiones de no comprar, y compara con comprar y mantener. Solo con evidencia suficiente se activará una regla, validándola antes fuera de muestra. Interruptores en `cryptopilot/council.py` (`RULES`).
 
+## Binance Testnet (fase 4, dinero de prueba)
+
+1. Entra en **testnet.binance.vision**, inicia sesión con GitHub y pulsa **«Generate HMAC_SHA256 Key»**. Copia la API Key y la Secret Key (la secreta solo se muestra una vez). **No son las claves de tu Binance real.**
+2. En el panel, tarjeta **«Binance Testnet»**: pega las dos claves y pulsa **Guardar y probar**. Se guardan solo en tu PC (`data/secretos-testnet.json`, fuera de GitHub) y nunca se vuelven a mostrar.
+3. Pulsa **Probar orden**: Binance valida una compra mínima sin ejecutarla.
+4. Pulsa **Activar espejo**: desde ese momento, cada compra y venta simulada se repite en el Testnet como orden real con dinero de prueba. Se registran el precio, la comisión, la latencia y los errores.
+
+La simulación sigue siendo la referencia contable; el Testnet comprueba que las órdenes funcionan de verdad. Los pares en EUR se envían como USDT si el Testnet no tiene EUR. El código **solo** se conecta a `testnet.binance.vision` y se bloquea con cualquier otra dirección. Binance bloquea el Testnet desde algunos servidores en la nube; desde un PC en España funciona.
+
 ## Arquitectura (mínima, un solo proceso)
 
 ```

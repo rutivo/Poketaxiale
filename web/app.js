@@ -226,6 +226,47 @@ async function loadLearning() {
     `<div class="box lessons"><span class="muted">${esc(L.note)} Decisiones: ${L.total} (${L.pending} pendientes).</span>${(L.lessons || []).map((x) => `<div class="vote"><b>${esc(x.symbol)} · ${esc(x.action)}</b><span>${esc(x.lesson)}</span></div>`).join("")}</div>`;
 }
 
+// ---------- Testnet ----------
+let TN = null;
+async function loadTestnet(check = false) {
+  try { TN = await api("/api/testnet" + (check ? "?check=true" : "")); } catch (e) { $("#tn-status").textContent = e.message; return; }
+  const st = TN.configured ? (TN.connected ? "Conectado al Testnet ✅" : check ? "Sin conexión: " + (TN.error || "—") : "Claves guardadas") : "Sin claves";
+  const bal = Object.entries(TN.balances || {}).map(([a, v]) => `${a} ${Number(v).toLocaleString("es-ES", { maximumFractionDigits: 6 })}`).join(" · ");
+  const map = Object.entries(TN.symbols || {}).map(([a, b]) => `${a}→${b || "no disponible"}`).join(" · ");
+  const s = TN.stats || {};
+  $("#tn-status").innerHTML = `<b>${esc(st)}</b> · espejo <b class="${TN.enabled ? "pos" : ""}">${TN.enabled ? "ACTIVO" : "desactivado"}</b>${TN.error && !check ? " · último error: " + esc(TN.error) : ""}<br>${bal ? "Saldo de prueba: " + esc(bal) + "<br>" : ""}${map ? "Pares: " + esc(map) + "<br>" : ""}Órdenes: ${s.n || 0} (${s.ok || 0} correctas)${s.latency_ms ? " · latencia media " + Math.round(s.latency_ms) + " ms" : ""}${s.avg_price_gap != null ? " · diferencia media de precio con la simulación " + (s.avg_price_gap * 100).toFixed(2) + " %" : ""}`;
+  $("#tn-toggle").textContent = TN.enabled ? "Desactivar espejo" : "Activar espejo";
+  table($("#t-tn"), ["Hora", "Par", "Testnet", "Lado", "Cantidad", "Estado", "Precio simulación", "Precio Testnet", "Comisión", "ms"], (TN.orders || []).map((o) => [dt(o.ts), esc(o.symbol), esc(o.testnet_symbol || "—"), o.side === "BUY" ? "Compra" : "Venta", Number(o.qty).toFixed(6), o.status === "OK" ? `<span class="tag ok">OK</span>` : `<span class="tag bad" title="${esc(o.error)}">${esc(o.error || "error")}</span>`, o.paper_price != null ? Number(o.paper_price).toLocaleString("es-ES") : "—", o.fill_price != null ? Number(o.fill_price).toLocaleString("es-ES") : "—", o.fee != null ? `${o.fee} ${esc(o.fee_asset || "")}` : "—", o.latency_ms ?? "—"]), "Aún no hay órdenes en el Testnet");
+}
+const tnMsg = (t) => ($("#tn-msg").textContent = t);
+$("#tn-form").onsubmit = async (e) => {
+  e.preventDefault();
+  tnMsg("Guardando y probando…");
+  try {
+    const r = await api("/api/testnet/keys", { method: "POST", body: JSON.stringify({ api_key: $("#tn-key").value, secret: $("#tn-secret").value }) });
+    $("#tn-key").value = $("#tn-secret").value = "";
+    tnMsg(r.ok ? "Claves guardadas y conexión correcta. Ya puedes activar el espejo." : "Claves guardadas, pero sin conexión: " + (r.error || ""));
+  } catch (err) { tnMsg(err.message); }
+  loadTestnet();
+};
+$("#tn-check").onclick = async () => { tnMsg("Comprobando…"); await loadTestnet(true); tnMsg(TN?.connected ? "Conexión correcta" : "Sin conexión: " + (TN?.error || "")); };
+$("#tn-test").onclick = async () => {
+  tnMsg("Enviando orden de prueba (Binance la valida pero no la ejecuta)…");
+  try { const r = await api("/api/testnet/test-order", { method: "POST" }); tnMsg(`Orden de prueba aceptada por Binance Testnet: compra ${r.qty} ${r.symbol} a ~${r.price}`); }
+  catch (err) { tnMsg("La orden de prueba falló: " + err.message); }
+};
+$("#tn-toggle").onclick = async () => {
+  const on = !(TN && TN.enabled);
+  tnMsg(on ? "Activando…" : "Desactivando…");
+  try { await api("/api/testnet/enable", { method: "POST", body: JSON.stringify({ enabled: on }) }); tnMsg(on ? "Espejo activo: las próximas órdenes simuladas se repetirán en el Testnet." : "Espejo desactivado."); }
+  catch (err) { tnMsg(err.message); }
+  loadTestnet();
+};
+$("#tn-del").onclick = async () => {
+  if (!confirm("¿Borrar las claves del Testnet de este PC?")) return;
+  await api("/api/testnet/keys", { method: "DELETE" }).catch(() => {}); tnMsg("Claves borradas."); loadTestnet();
+};
+
 // ---------- Gráfica ----------
 async function drawChart() {
   [...$("#sym-tabs").children].forEach((b) => b.classList.toggle("on", b.textContent === symbol));
@@ -305,7 +346,7 @@ $("#ask").onsubmit = async (e) => {
 // Historial inicial del feed, luego eventos en vivo. Sondeo ligero solo como respaldo.
 api("/api/history?limit=40").then((rows) => rows.reverse().forEach(feed)).catch(() => {});
 refresh().then(connect);
-loadCouncil(); loadLearning();
-setInterval(() => { loadCouncil(); loadLearning(); }, 60000);
+loadCouncil(); loadLearning(); loadTestnet();
+setInterval(() => { loadCouncil(); loadLearning(); loadTestnet(); }, 60000);
 setInterval(refresh, 30000);
 setInterval(() => symbol && drawChart(), 60000);

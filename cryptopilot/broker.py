@@ -20,6 +20,14 @@ class PaperBroker:
 
     def __init__(self, db: DB, s: Settings):
         self.db, self.s = db, s
+        self.on_fill = None  # callback(side, symbol, qty, trade_id, price) tras confirmar en simulación (p. ej. Testnet)
+
+    def _notify(self, *args) -> None:
+        if self.on_fill:
+            try:
+                self.on_fill(*args)
+            except Exception as e:  # el espejo nunca puede romper la simulación
+                self.db.audit("broker", "ON_FILL_ERROR", str(e)[:200], level="error")
 
     def buy(self, *, client_id: str, symbol: str, qty: float, price: float, stop: float, take_profit: float,
             strategy: str, risk_eur: float, ts: int | None = None, decision_id: int | None = None) -> int:
@@ -38,7 +46,9 @@ class PaperBroker:
             self.db.kv_set("cash", cash - cost)
             self.db.audit("broker", "BUY", dict(id=cur.lastrowid, symbol=symbol, qty=qty, fill=fill, fee=fee,
                                                 stop=stop, tp=take_profit, risk=risk_eur))
-            return cur.lastrowid
+            tid = cur.lastrowid
+        self._notify("BUY", symbol, qty, tid, price)
+        return tid
 
     def sell_partial(self, trade_id: int, frac: float, price: float, reason: str, ts: int | None = None) -> float:
         """Vende una fracción: se registra como operación cerrada propia y la abierta se reduce."""
@@ -67,7 +77,8 @@ class PaperBroker:
             self.db.kv_set("cash", self.db.kv_get("cash") + gross - fee)
             self.db.audit("broker", "SELL_PARTIAL", dict(id=trade_id, frac=frac, fill=fill, fee=fee, pnl=pnl,
                                                          reason=reason))
-            return pnl
+        self._notify("SELL", t["symbol"], q, trade_id, price)
+        return pnl
 
     def raise_stop(self, trade_id: int, new_stop: float) -> bool:
         """Solo permite SUBIR el stop (reduce riesgo). Bajarlo es imposible por diseño."""
@@ -93,4 +104,5 @@ class PaperBroker:
             self.db.kv_set("cash", self.db.kv_get("cash") + gross - fee)
             self.db.audit("broker", "SELL", dict(id=trade_id, symbol=t["symbol"], fill=fill, fee=fee, pnl=pnl,
                                                  reason=reason))
-            return pnl
+        self._notify("SELL", t["symbol"], t["qty"], trade_id, price)
+        return pnl
