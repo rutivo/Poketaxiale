@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from cryptopilot import indicators as ta
-from cryptopilot.backtest import optimize, run_backtest
+from cryptopilot.backtest import optimize, run_backtest, walk_forward
 from cryptopilot.config import Settings
 from cryptopilot.db import DB
 from cryptopilot.risk import Account, OrderRequest, RiskEngine
@@ -133,3 +133,14 @@ def test_audit_chain_detects_tampering(tmp_path):
     assert db.verify_audit() == (True, None)
     db.execute("UPDATE audit SET detail='{\"i\": 99}' WHERE id=3")
     assert db.verify_audit() == (False, 3)
+
+
+def test_walk_forward_tests_only_future_segments():
+    c = arrays()
+    r = walk_forward(c, STRATEGIES["trend_breakout"], Settings(), folds=4)
+    assert len(r["folds"]) == 4
+    o = r["out_sample"]
+    assert o["trades"] == sum(f["test"]["trades"] for f in r["folds"] if f["test"])
+    assert 0 <= o["positive_folds"] <= 4 and isinstance(r["passed"], bool)
+    if not (o["net_pnl"] > 0 and o["positive_folds"] >= 3 and o["trades"] >= 20):
+        assert r["passed"] is False

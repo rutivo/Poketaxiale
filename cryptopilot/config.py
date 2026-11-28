@@ -16,7 +16,7 @@ class Settings:
     exchange: str = field(default_factory=lambda: _env("CP_EXCHANGE", "binance"))
     data_source: str = field(default_factory=lambda: _env("CP_DATA", "exchange"))  # exchange | synthetic
     symbols: tuple[str, ...] = field(
-        default_factory=lambda: tuple(s.strip() for s in _env("CP_SYMBOLS", "BTC/EUR,ETH/EUR").split(",") if s.strip())
+        default_factory=lambda: tuple(s.strip() for s in _env("CP_SYMBOLS", "BTC/EUR,ETH/EUR,SOL/EUR,XRP/EUR,BNB/EUR,ADA/EUR").split(",") if s.strip())
     )
     timeframe: str = field(default_factory=lambda: _env("CP_TIMEFRAME", "1h"))
     tick_seconds: int = field(default_factory=lambda: int(_env("CP_TICK_SECONDS", "120")))

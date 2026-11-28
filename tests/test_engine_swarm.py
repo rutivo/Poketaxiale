@@ -198,7 +198,7 @@ def test_same_agent_never_runs_two_tasks_at_once(engine):
 
 def test_cycle_executes_approved_signal_end_to_end(engine, monkeypatch):
     from cryptopilot.strategy import STRATEGIES
-    st = STRATEGIES["trend_ema"]
+    st = STRATEGIES["trend_breakout"]
     monkeypatch.setattr(st, "entry", lambda d, i, p: (d["c"][i] * 0.98, d["c"][i] * 1.06, "forzada en prueba"))
 
     async def go():

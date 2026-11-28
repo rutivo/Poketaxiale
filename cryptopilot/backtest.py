@@ -133,3 +133,55 @@ def optimize(c: dict, strategy: Strategy, s: Settings, split: float = 0.7, min_t
               and m_oos["max_drawdown_pct"] <= s.max_drawdown_pct * 100)
     reason = "Validada fuera de muestra" if passed else "No supera la validación fuera de muestra"
     return dict(params=p, in_sample=m_is, out_sample=m_oos, passed=passed, reason=reason, combos=len(sets))
+
+
+def walk_forward(c: dict, strategy: Strategy, s: Settings, folds: int = 4, train_frac: float = 0.5,
+                 progress: Callable[[int, int], None] | None = None, symbol: str = "X") -> dict:
+    """Validación en varios tramos: optimiza en una ventana y prueba en el tramo siguiente, nunca visto.
+
+    Con 4 tramos: entrenar en [0, 50 %) → probar 50-62,5 %, y así sucesivamente avanzando en el tiempo.
+    Se exige que el conjunto de tramos de prueba sea rentable y estable, no un solo golpe de suerte.
+    """
+    n = len(c["close"])
+    start_test = int(n * train_frac)
+    size = (n - start_test) // folds
+    sets = list(strategy.param_sets())
+    total, done = folds * len(sets), 0
+    cache: dict[int, dict] = {}
+    fold_res = []
+    for f in range(folds):
+        t0 = start_test + f * size
+        t1 = n if f == folds - 1 else t0 + size
+        tr0 = max(0, t0 - start_test)  # ventana deslizante de entrenamiento de tamaño fijo
+        best, best_score = None, -math.inf
+        for k, p in enumerate(sets):
+            ind = cache.setdefault(k, strategy.prepare(c, p))
+            m = run_backtest(c, strategy, p, s, tr0, t0, symbol, ind)
+            if m["trades"] >= 5:
+                score = m["net_pnl"] - 0.5 * m["max_drawdown_pct"] / 100 * s.initial_capital
+                if score > best_score:
+                    best, best_score = (k, p, m), score
+            done += 1
+            if progress:
+                progress(done, total)
+        if best is None:
+            fold_res.append(dict(fold=f + 1, params=None, train=None, test=None))
+            continue
+        k, p, m_tr = best
+        m_te = run_backtest(c, strategy, p, s, t0, t1, symbol, cache[k])
+        fold_res.append(dict(fold=f + 1, params=p, train=m_tr, test=m_te))
+    tests = [r["test"] for r in fold_res if r["test"]]
+    net = sum(t["net_pnl"] for t in tests)
+    trades = sum(t["trades"] for t in tests)
+    pos_folds = sum(1 for t in tests if t["net_pnl"] > 0)
+    worst_dd = max((t["max_drawdown_pct"] for t in tests), default=0.0)
+    fees = sum(t["fees"] for t in tests)
+    # Parámetros para operar a partir de ahora: los elegidos en el último tramo (datos más recientes)
+    last_params = next((r["params"] for r in reversed(fold_res) if r["params"]), strategy.defaults)
+    passed = (len(tests) == folds and net > 0 and pos_folds >= math.ceil(folds * 0.75)
+              and trades >= 20 and worst_dd <= s.max_drawdown_pct * 100)
+    summary = dict(trades=trades, net_pnl=round(net, 4), fees=round(fees, 4), positive_folds=pos_folds,
+                   folds=folds, max_drawdown_pct=round(worst_dd, 2),
+                   win_rate=round(sum(t["win_rate"] * t["trades"] for t in tests) / trades, 1) if trades else 0.0)
+    return dict(params=last_params, folds=fold_res, out_sample=summary, passed=passed,
+                reason=f"{pos_folds}/{folds} tramos positivos, {trades} operaciones fuera de muestra")

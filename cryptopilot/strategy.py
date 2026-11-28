@@ -130,4 +130,35 @@ class Breakout(Strategy):
         return None
 
 
-STRATEGIES: dict[str, Strategy] = {s.name: s for s in (TrendEMA(), RsiReversion(), Breakout())}
+class TrendBreakout(Strategy):
+    """Ruptura solo en tendencia alcista y salida con stop dinámico (chandelier) para dejar correr ganancias."""
+    name, label = "trend_breakout", "Ruptura en tendencia con stop dinámico"
+    defaults = dict(n=20, trend=200, atr_n=14, atr_mult=2.5, trail_n=22, trail_mult=3.0, rr=8.0, max_atr_pct=0.08)
+    grid = dict(n=[20, 40], atr_mult=[2.0, 3.0], trail_mult=[2.5, 3.5])
+
+    def warmup(self, p):
+        return max(p["n"], p["trend"], p["atr_n"], p["trail_n"]) + 2
+
+    def prepare(self, c, p):
+        hh = ta.rolling_max(c["high"], p["n"])
+        a = ta.atr(c["high"], c["low"], c["close"], p["atr_n"])
+        return dict(c=c["close"], hh=np.concatenate(([np.nan], hh[:-1])), t=ta.ema(c["close"], p["trend"]), atr=a,
+                    trail=ta.rolling_max(c["close"], p["trail_n"]) - p["trail_mult"] * a)
+
+    def entry(self, d, i, p):
+        if not _ok(d["hh"][i], d["atr"][i], d["t"][i]):
+            return None
+        price = d["c"][i]
+        if price > d["hh"][i] and price > d["t"][i] and d["atr"][i] / price < p["max_atr_pct"]:
+            stop = price - p["atr_mult"] * d["atr"][i]
+            # objetivo lejano: la salida normal es el stop dinámico
+            return stop, price + p["rr"] * (price - stop), "Ruptura de máximos en tendencia alcista"
+        return None
+
+    def exit(self, d, i, p):
+        if _ok(d["trail"][i]) and d["c"][i] < d["trail"][i]:
+            return "Stop dinámico (chandelier)"
+        return None
+
+
+STRATEGIES: dict[str, Strategy] = {s.name: s for s in (TrendEMA(), RsiReversion(), Breakout(), TrendBreakout())}

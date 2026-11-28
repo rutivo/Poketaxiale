@@ -63,7 +63,7 @@ class Engine:
         cfg = self.db.kv_get(f"active:{symbol}")
         if cfg and cfg.get("strategy") in STRATEGIES:
             return STRATEGIES[cfg["strategy"]], cfg["params"], True
-        st = STRATEGIES["trend_ema"]
+        st = STRATEGIES["trend_breakout"]
         return st, dict(st.defaults), False
 
     # ---------- Órdenes ----------
@@ -159,5 +159,5 @@ class Engine:
             data_source=self.market.source_label, data_error=self.market.last_error,
             backtests=[{**b, "params": json.loads(b["params"]), "in_sample": json.loads(b["in_sample"] or "null"),
                         "out_sample": json.loads(b["out_sample"] or "null")}
-                       for b in self.db.query("SELECT * FROM backtests ORDER BY id DESC LIMIT 6")],
+                       for b in self.db.query("SELECT * FROM backtests ORDER BY id DESC LIMIT 24")],
         )

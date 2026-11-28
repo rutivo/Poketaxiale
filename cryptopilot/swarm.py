@@ -11,7 +11,7 @@ import json
 import time
 from contextlib import asynccontextmanager
 
-from .backtest import optimize
+from .backtest import walk_forward
 from .engine import Engine
 from .llm import BudgetExceeded, LLMClient
 from .risk import OrderRequest
@@ -289,26 +289,27 @@ class Swarm:
                     if frac - last[0] >= 0.05 or k == n:
                         last[0] = frac
                         loop.call_soon_threadsafe(self.set_state, "ingeniero", "trabajando", None, frac,
-                                                  f"{name}: combinación {k}/{n}")
-                r = await asyncio.to_thread(optimize, c, st, e.s, progress=prog, symbol=symbol)
+                                                  f"{name}: prueba {k}/{n}")
+                r = await asyncio.to_thread(walk_forward, c, st, e.s, progress=prog, symbol=symbol)
+                last_train = next((f["train"] for f in reversed(r["folds"]) if f["train"]), None)
                 e.db.execute("INSERT INTO backtests(ts,symbol,timeframe,strategy,params,in_sample,out_sample,passed,"
                              "data_source) VALUES(?,?,?,?,?,?,?,?,?)",
                              (int(time.time()), symbol, e.s.timeframe, name, json.dumps(r["params"]),
-                              json.dumps(r["in_sample"]), json.dumps(r["out_sample"]), int(r["passed"]),
+                              json.dumps(last_train), json.dumps(r["out_sample"]), int(r["passed"]),
                               e.market.source_label))
-                results.append(dict(strategy=name, **r))
+                results.append(dict(strategy=name, **{k: v for k, v in r.items() if k != "folds"}))
             valid = [r for r in results if r["passed"]]
             if valid:
                 best = max(valid, key=lambda r: r["out_sample"]["net_pnl"])
                 e.db.kv_set(f"active:{symbol}", dict(strategy=best["strategy"], params=best["params"]))
                 e.db.audit("ingeniero", "STRATEGY_ACTIVATED", dict(symbol=symbol, strategy=best["strategy"],
                                                                     params=best["params"]))
-                self.send("ingeniero", "estratega", f"{symbol}: usar {best['strategy']} (validada fuera de muestra, "
-                                                    f"{best['out_sample']['net_pnl']:+.2f} €)")
+                self.send("ingeniero", "estratega", f"{symbol}: usar {best['strategy']} (validada en {best['out_sample']['positive_folds']}/"
+                                                    f"{best['out_sample']['folds']} tramos, {best['out_sample']['net_pnl']:+.2f} €)")
                 msg = f"{symbol}: {best['strategy']} validada"
             else:
                 self.send("ingeniero", "coordinador", f"{symbol}: ninguna estrategia supera la validación; "
-                                                      "se mantiene la configuración prudente")
+                                                      "se mantiene la estrategia candidata en simulación")
                 msg = f"{symbol}: sin estrategia validada"
             self.set_state("ingeniero", "completado", progress=1, message=msg)
         return results

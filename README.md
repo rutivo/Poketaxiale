@@ -4,6 +4,34 @@ Sistema personal de análisis y trading **SPOT** de criptomonedas, **solo en sim
 
 > Sin dinero real. Sin apalancamiento. Sin futuros. No se garantiza ningún beneficio.
 
+## Cómo usarla (sin conocimientos técnicos)
+
+1. **Instala Python 3** (gratis) desde <https://www.python.org/downloads/>. En Windows marca la casilla **«Add Python to PATH»**.
+2. **Descarga la app**: en GitHub, botón verde **Code → Download ZIP**, y descomprímela en una carpeta.
+3. **Ábrela con doble clic**:
+   - Windows: `Iniciar-CryptoPilot-Windows.bat`
+   - Mac: `Iniciar-CryptoPilot-Mac.command` (la primera vez: clic derecho → Abrir)
+   - Linux: `./iniciar.sh`
+4. Se abre el panel en el navegador (`http://127.0.0.1:8000`). La primera vez tarda 1–2 minutos: descarga precios reales y **Vega** prueba las estrategias.
+5. **Deja la ventana negra abierta**: mientras esté abierta la app vigila el mercado y hace operaciones **simuladas**. Si apagas el ordenador se pausa, y al volver a abrirla sigue donde estaba (los datos se guardan en la carpeta `data/`).
+
+Qué mirar: los robots (pulsa uno para ver qué hace), «Señales detectadas», «Operaciones abiertas», «Historial» y «Fases del proyecto». El botón rojo **Emergencia** cierra todo y bloquea nuevas entradas.
+
+Para acumular las 8 semanas de simulación sin depender de tu ordenador hará falta un servidor (≈ 4,5 €/mes). **No se contrata nada sin tu autorización.**
+
+## Qué dice el estudio con datos reales (Binance, nov. 2026)
+
+Validación en 4 tramos de tiempo consecutivos, nunca vistos al ajustar, con comisiones del 0,10 % y deslizamiento:
+
+| Estrategia | 4 h · 6 pares | 1 h · 6 pares |
+|---|---|---|
+| Tendencia EMA | −0,06 € (61 op) | −8,87 € (65 op) |
+| Reversión RSI | −0,86 € (15 op) | +3,80 € (29 op) |
+| Ruptura simple | −8,24 € (127 op) | −12,38 € (256 op) |
+| **Ruptura en tendencia + stop dinámico** | **+8,21 € (92 op)** | **+5,35 € (144 op)** |
+
+En el mismo periodo, comprar y mantener perdió entre −9 % y −55 % en 5 de 6 pares. La estrategia «ruptura en tendencia» es la **candidata por defecto** del paper trading. Es prometedora pero **no está demostrada**: ningún par por separado supera aún el listón (3 de 4 tramos positivos). El paper trading sirve justo para confirmarlo o descartarla.
+
 ## Arquitectura (mínima, un solo proceso)
 
 ```
