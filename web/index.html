@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CryptoPilot AI</title>
+<meta name="theme-color" content="#070b18">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">◆</span> CryptoPilot <b>AI</b></div>
+  <div class="pills">
+    <span class="pill sim">SIMULACIÓN · sin dinero real</span>
+    <span class="pill" id="pill-data">—</span>
+    <span class="pill" id="pill-phase">—</span>
+    <span class="pill" id="pill-bot">—</span>
+  </div>
+  <button class="btn danger" id="btn-emergency" title="Cierra todo y bloquea nuevas entradas">⏻ Emergencia</button>
+</header>
+
+<div class="banner hidden" id="banner"></div>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><label>Capital virtual</label><b id="k-equity">—</b><small id="k-equity-sub"></small></div>
+    <div class="kpi"><label>Beneficio / pérdida</label><b id="k-pnl">—</b><small id="k-pnl-sub"></small></div>
+    <div class="kpi"><label>Riesgo actual</label><b id="k-risk">—</b><small id="k-risk-sub"></small></div>
+    <div class="kpi"><label>Presupuesto mensual</label><b id="k-budget">—</b><div class="bar"><i id="k-budget-bar"></i></div></div>
+    <div class="kpi"><label>Consumo IA (mes)</label><b id="k-tokens">—</b><small id="k-tokens-sub"></small></div>
+  </section>
+
+  <section class="card swarm-card">
+    <div class="card-h">
+      <h2>Centro de mando · Enjambre</h2>
+      <span class="muted" id="swarm-active"></span>
+      <div class="ctrls">
+        <button class="btn" data-sw="run">▶ Ciclo</button>
+        <button class="btn" data-sw="pause">⏸ Pausar</button>
+        <button class="btn" data-sw="resume">⟳ Reanudar</button>
+        <button class="btn" data-sw="stop">■ Detener</button>
+      </div>
+    </div>
+    <div class="stage-wrap">
+      <svg class="links" id="links" viewBox="0 0 1000 560" preserveAspectRatio="none"></svg>
+      <div class="stage" id="stage"></div>
+    </div>
+    <div class="feed-wrap">
+      <h3>Comunicaciones y actividad</h3>
+      <ol class="feed" id="feed"></ol>
+    </div>
+  </section>
+
+  <section class="card chart-card">
+    <div class="card-h"><h2>Mercado</h2><div class="tabs" id="sym-tabs"></div><span class="muted" id="chart-info"></span></div>
+    <canvas id="chart" height="300"></canvas>
+    <div class="legend"><span class="lg c1"></span>EMA rápida <span class="lg c2"></span>EMA lenta <span class="lg c3"></span>Entradas/salidas</div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Operaciones abiertas</h2></div>
+    <div class="table"><table id="t-open"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Señales detectadas</h2></div>
+    <div class="table"><table id="t-signals"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Riesgo y protecciones</h2></div>
+    <div id="risk"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h2>Costes</h2></div>
+    <div id="costs"></div>
+    <form id="ask" class="ask">
+      <input id="ask-q" maxlength="1000" placeholder="Pregunta al Coordinador (usa IA solo si está activada)">
+      <button class="btn">Preguntar</button>
+    </form>
+    <div id="ask-out" class="ask-out"></div>
+  </section>
+
+  <section class="card wide">
+    <div class="card-h"><h2>Estrategias y backtesting</h2>
+      <div class="ctrls"><select id="bt-sym"></select><select id="bt-strat"><option value="">Todas</option></select>
+      <button class="btn" id="btn-bt">Lanzar backtest</button></div></div>
+    <div id="strats" class="strats"></div>
+    <div class="table"><table id="t-bt"></table></div>
+  </section>
+
+  <section class="card wide">
+    <div class="card-h"><h2>Historial de operaciones</h2></div>
+    <div class="table"><table id="t-hist"></table></div>
+  </section>
+
+  <section class="card wide">
+    <div class="card-h"><h2>Fases del proyecto</h2><span class="muted">Nunca se avanza sola</span></div>
+    <div id="phases"></div>
+  </section>
+</main>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <button class="close" id="drawer-close" aria-label="Cerrar">×</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<template id="robot-tpl">
+  <svg viewBox="0 0 120 140" class="robot-svg" aria-hidden="true">
+    <defs>
+      <radialGradient id="g-head" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#1e2b52"/><stop offset="1" stop-color="#0c1430"/></radialGradient>
+    </defs>
+    <g class="ring"><circle cx="60" cy="14" r="10" fill="none" stroke="var(--c)" stroke-width="1.5"/></g>
+    <line x1="60" y1="16" x2="60" y2="30" stroke="var(--c)" stroke-width="2"/>
+    <circle class="tip" cx="60" cy="14" r="4" fill="var(--c)"/>
+    <rect x="22" y="30" width="76" height="52" rx="16" fill="url(#g-head)" stroke="var(--c)" stroke-width="2"/>
+    <rect x="31" y="42" width="58" height="24" rx="10" fill="#050914" stroke="var(--c)" stroke-opacity=".5"/>
+    <g class="eyes"><circle cx="48" cy="54" r="5" fill="var(--c)"/><circle cx="72" cy="54" r="5" fill="var(--c)"/></g>
+    <rect x="18" y="50" width="6" height="14" rx="3" fill="var(--c)" opacity=".6"/>
+    <rect x="96" y="50" width="6" height="14" rx="3" fill="var(--c)" opacity=".6"/>
+    <rect x="34" y="88" width="52" height="40" rx="12" fill="url(#g-head)" stroke="var(--c)" stroke-width="2"/>
+    <g class="gear" transform="translate(60 108)">
+      <circle r="9" fill="none" stroke="var(--c)" stroke-width="3" stroke-dasharray="4 3"/>
+      <circle r="3" fill="var(--c)"/>
+    </g>
+    <g class="dots"><circle cx="92" cy="26" r="3"/><circle cx="101" cy="18" r="3.5"/><circle cx="111" cy="9" r="4"/></g>
+  </svg>
+</template>
+<script src="/static/app.js"></script>
+</body>
+</html>

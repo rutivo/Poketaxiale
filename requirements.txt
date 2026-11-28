@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn>=0.29
+numpy>=1.26
+ccxt>=4.3
+# Opcional (IA externa, desactivada por defecto):
+anthropic>=0.40
