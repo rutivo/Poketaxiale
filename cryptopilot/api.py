@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import phases
+from . import learning, phases
 from .config import Settings
 from .engine import Engine
 from .strategy import STRATEGIES
@@ -243,6 +243,19 @@ def create_app(s: Settings | None = None) -> FastAPI:
         ok, bad = engine.db.verify_audit()
         return dict(chain_ok=ok, first_bad=bad,
                     entries=engine.db.query("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (min(limit, 500),)))
+
+    @app.get("/api/decisions")
+    def decisions(limit: int = 30, include_hold: bool = False):
+        where = "" if include_hold else "WHERE action != 'MANTENER'"
+        rows = engine.db.query(f"SELECT * FROM decisions {where} ORDER BY id DESC LIMIT ?", (min(max(limit, 1), 200),))
+        for r in rows:
+            for k in ("votes", "alternatives", "stats"):
+                r[k] = json.loads(r[k] or "null")
+        return rows
+
+    @app.get("/api/learning")
+    def learning_summary():
+        return learning.summary(engine)
 
     @app.get("/api/agents")
     def agents():

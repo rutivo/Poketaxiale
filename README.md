@@ -46,6 +46,30 @@ Cartera simulada con datos reales (6 pares, una cuenta, 100 €):
 
 Monte Carlo (20.000 escenarios, 90 días, 100 €): con 10 % de riesgo por operación hay ~40 % de probabilidad de perder la mitad; con 25 %, ~50 % de ruina. **Ganar 10–15 €/día con 100 € no es alcanzable sin un riesgo de ruina muy alto**; por eso no existe un perfil agresivo. Las cifras de 1 h son optimistas (mismos datos con los que se eligió la estrategia).
 
+## Consejo del enjambre (inteligencia colectiva)
+
+Antes de cada compra y en cada vela con una posición abierta, los cinco agentes votan con datos y el Coordinador decide y lo registra todo: decisión, argumentos, probabilidad, riesgo máximo, beneficio esperado y alternativas descartadas. Todo se ve en el panel.
+
+- **Analista:** tendencia, volatilidad, volumen, soportes y resistencias, liquidez y riesgo de manipulación. Noticias: no hay fuente configurada y **no se inventan**.
+- **Estratega:** acierto histórico de la estrategia en ese par (con mínimo prudente), ganancia y pérdida medias, valor esperado neto. Escenarios A (sube), B (lateral) y C (baja) según situaciones parecidas del pasado, y tiempo hasta recuperar el precio de equilibrio.
+- **Ingeniero:** tamaño, comisiones, distancia al stop y recorrido hasta la resistencia. Valor esperado de mantener, cerrar o reducir.
+- **Auditor:** límites de riesgo. **Puede vetar.**
+- **Reglas fijas:** el stop solo puede subir. Nunca se promedia a la baja ni se amplían límites para recuperar pérdidas. Sin apalancamiento.
+
+**Validación** (datos reales, mitad no usada para fijar reglas, 6 pares):
+
+| Regla del consejo | 1 h | 4 h |
+|---|---|---|
+| Estrategia sola (referencia) | +15,88 € | +2,30 € |
+| + vetar por valor esperado histórico | +0,03 € | +1,09 € |
+| + vetar en tendencia bajista | +12,90 € | −5,09 € |
+| + cerrar o reducir antes según escenarios | +5,65 € | −2,44 € |
+| + subir el stop a equilibrio | −0,08 € | −2,07 € |
+| + vender la mitad con 2R | +0,89 € | −1,47 € |
+| **Configuración activa** (solo vetos de seguridad) | **+15,88 €** | **+2,30 €** |
+
+Ninguna regla «inteligente» mejoró a la estrategia sola, así que esas reglas **informan pero no vetan** (se marcan como «aviso»). El módulo de **Aprendizaje** mide en vivo si las predicciones aciertan, incluidas las decisiones de no comprar, y compara con comprar y mantener. Solo con evidencia suficiente se activará una regla, validándola antes fuera de muestra. Interruptores en `cryptopilot/council.py` (`RULES`).
+
 ## Arquitectura (mínima, un solo proceso)
 
 ```

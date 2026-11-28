@@ -16,7 +16,8 @@ from .engine import Engine
 from .llm import BudgetExceeded, LLMClient
 from .risk import OrderRequest
 from .strategy import STRATEGIES
-from . import indicators as ta
+from . import learning
+from .council import entry_council, features, market_view, position_council, signal_outcomes
 
 AGENTS = [
     dict(id="coordinador", name="Nexo", role="Coordinador principal", color="#a78bfa"),
@@ -67,6 +68,7 @@ class Swarm:
         self._cycle_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
         self._agent_locks = {a["id"]: asyncio.Lock() for a in AGENTS}  # un agente = una tarea a la vez
+        self._ctx_cache: dict[str, dict] = {}
         self.agents = {a["id"]: dict(a, state="esperando", task="En reposo", progress=0.0, message="",
                                      tokens_in=0, tokens_out=0, cost_eur=0.0, tasks_done=0, errors=0)
                        for a in AGENTS}
@@ -164,6 +166,7 @@ class Swarm:
             return await self._cycle(reason)
 
     async def _cycle(self, reason: str) -> dict:
+        """Ciclo completo: análisis → oportunidades y posiciones → consejo con votación → decisión → aprendizaje."""
         e = self.e
         async with self.slot("coordinador", "Planificar ciclo"):
             todo = self.new_candles()
@@ -174,98 +177,149 @@ class Swarm:
             self.send("coordinador", "analista", f"Analiza {', '.join(todo)} ({reason})")
             self.set_state("coordinador", "esperando", message="Esperando análisis")
 
-        # 1) Analista: régimen de mercado (tendencia, volatilidad, volumen)
-        regimes = {}
-        async with self.slot("analista", "Analizar tendencia, volatilidad y volumen"):
+        # 1) Analista: mercado de cada par (tendencia, volatilidad, volumen, soportes/resistencias, liquidez)
+        ctxs = {}
+        async with self.slot("analista", "Analizar mercado"):
             for k, sym in enumerate(todo, 1):
-                regimes[sym] = await asyncio.to_thread(self._regime, sym)
+                ctxs[sym] = await asyncio.to_thread(self._context, sym)
+                mv = market_view(ctxs[sym]["f"], ctxs[sym]["i"])
+                ctxs[sym]["mv"] = mv
                 self.set_state("analista", "trabajando", progress=k / len(todo),
-                               message=f"{sym}: {regimes[sym]['summary']}")
-            self.send("analista", "estratega", "; ".join(f"{s}: {r['summary']}" for s, r in regimes.items()))
+                               message=f"{sym}: tendencia {mv['trend']}, volatilidad {mv.get('atr_pct', 0):.2%}")
+            self.send("analista", "estratega", "; ".join(f"{s}: {c['mv']['trend']}" for s, c in ctxs.items()))
             self.set_state("analista", "completado", progress=1)
 
-        # 2) Estratega: evaluar reglas en la última vela cerrada
-        cands = []
-        async with self.slot("estratega", "Buscar oportunidades"):
-            for k, sym in enumerate(todo, 1):
-                self.set_state("estratega", "pensando", progress=(k - 1) / len(todo), message=f"Evaluando {sym}")
-                cands += await asyncio.to_thread(self._signals, sym, todo[sym])
-            msg = f"{len(cands)} señal(es)" if cands else "Sin oportunidades que cumplan las reglas"
-            if cands:
-                self.send("estratega", "auditor", msg + ": " + ", ".join(f"{c['action']} {c['symbol']}" for c in cands))
+        # 2) Estratega: oportunidades de compra y posiciones abiertas que revisar
+        cases = []
+        async with self.slot("estratega", "Buscar oportunidades y revisar posiciones"):
+            for k, (sym, cx) in enumerate(ctxs.items(), 1):
+                self.set_state("estratega", "pensando", progress=(k - 1) / len(ctxs), message=f"Evaluando {sym}")
+                cases += await asyncio.to_thread(self._cases, sym, cx, todo[sym])
+            n_buy = sum(1 for c in cases if c["type"] == "entrada")
+            n_pos = len(cases) - n_buy
+            msg = f"{n_buy} oportunidad(es) de compra, {n_pos} posición(es) que revisar"
+            if cases:
+                self.send("estratega", "ingeniero", msg)
             else:
-                self.send("estratega", "coordinador", msg)
+                self.send("estratega", "coordinador", "Ninguna oportunidad cumple las reglas: no operar")
             self.set_state("estratega", "completado", progress=1, message=msg)
 
-        # 3) Auditor de riesgo: validar cada señal con el motor de riesgo independiente
-        approved = []
-        if cands:
-            async with self.slot("auditor", "Validar riesgo"):
-                for k, c in enumerate(cands, 1):
-                    self.set_state("auditor", "pensando", progress=(k - 1) / len(cands),
-                                   message=f"Revisando {c['action']} {c['symbol']}")
-                    req = OrderRequest(c["client_id"], c["symbol"], c["action"], c["price"], c["stop"], c["tp"],
-                                       ts=int(time.time()))
-                    dec = e.risk.evaluate(req, e.account(c["client_id"]))
-                    e.db.execute("UPDATE signals SET decision=?, decision_reason=? WHERE id=?",
-                                 ("aprobada" if dec.approved else "rechazada", dec.reason, c["signal_id"]))
-                    if dec.approved:
-                        approved.append((c, req))
-                self.send("auditor", "coordinador", f"{len(approved)}/{len(cands)} aprobadas")
-                self.set_state("auditor", "completado", progress=1)
-
-        # 4) Coordinador: ejecutar en simulación (el motor vuelve a validar el riesgo)
         executed = 0
-        async with self.slot("coordinador", "Integrar resultados y ejecutar en simulación"):
-            for c, req in approved:
-                dec = e.submit(req, strategy=c["strategy"], actor="coordinador", reason=c["reason"])
-                executed += int(dec.approved)
+        if cases:
+            # 3) Ingeniero: tamaño, comisiones, recorrido y escenarios A/B/C de cada caso
+            async with self.slot("ingeniero", "Calcular tamaño, costes y escenarios"):
+                for k, cs in enumerate(cases, 1):
+                    await asyncio.to_thread(self._verdict, cs, ctxs[cs["symbol"]])
+                    self.set_state("ingeniero", "trabajando", progress=k / len(cases))
+                self.send("ingeniero", "auditor", "Cálculos listos para revisión de riesgo")
+                self.set_state("ingeniero", "completado", progress=1)
+            # 4) Auditor: límites de riesgo (puede vetar)
+            async with self.slot("auditor", "Revisar riesgo y protección del capital"):
+                vetos = sum(1 for cs in cases if cs["verdict"]["votes"]["auditor"].get("veto"))
+                for cs in cases:
+                    v = cs["verdict"]["votes"]["auditor"]
+                    if v.get("veto"):
+                        self.send("auditor", "coordinador", f"{cs['symbol']}: {v['text']}")
+                self.send("auditor", "coordinador", f"{len(cases) - vetos} caso(s) sin veto, {vetos} vetado(s)")
+                self.set_state("auditor", "completado", progress=1)
+            # 5) Coordinador: integra los votos, decide, registra y ejecuta en simulación
+            async with self.slot("coordinador", "Consejo: decidir y registrar"):
+                for cs in cases:
+                    executed += await asyncio.to_thread(self._decide, cs, ctxs[cs["symbol"]])
+                self.set_state("coordinador", "trabajando", message=f"{executed} acción(es) ejecutada(s)")
+
+        async with self.slot("coordinador", "Aprender de decisiones anteriores"):
+            outs = {s: c["out"] for s, c in self._ctx_cache.items()}
+            learned = await asyncio.to_thread(learning.evaluate, e, outs)
             for sym, ts in todo.items():
                 e.db.kv_set(f"analysed:{sym}", ts)
             self.set_state("coordinador", "completado", progress=1,
-                           message=f"Ciclo terminado: {executed} orden(es) simulada(s)")
-        self.bus.publish(dict(kind="cycle", message=f"{len(cands)} señales, {executed} ejecutadas"))
-        return dict(signals=len(cands), executed=executed)
+                           message=f"Ciclo terminado: {executed} acción(es); {learned} decisión(es) evaluada(s)")
+        self.bus.publish(dict(kind="cycle", message=f"{len(cases)} caso(s) en consejo, {executed} acción(es)"))
+        return dict(signals=len(cases), executed=executed, cases=len(cases))
 
-    def _regime(self, sym: str) -> dict:
-        c = self.e.market.candles(sym, 300)
-        cl = c["close"]
-        if len(cl) < 210:
-            return dict(summary="historial insuficiente")
-        e50, e200 = ta.ema(cl, 50)[-1], ta.ema(cl, 200)[-1]
-        atrp = ta.atr(c["high"], c["low"], cl, 14)[-1] / cl[-1] * 100
-        vol_ratio = c["volume"][-1] / ta.sma(c["volume"], 20)[-1]
-        trend = "alcista" if cl[-1] > e50 > e200 else "bajista" if cl[-1] < e50 < e200 else "lateral"
-        return dict(trend=trend, atr_pct=round(atrp, 2), vol_ratio=round(vol_ratio, 2),
-                    summary=f"tendencia {trend}, volatilidad {atrp:.2f} %, volumen x{vol_ratio:.1f}")
-
-    def _signals(self, sym: str, candle_ts: int) -> list[dict]:
+    def _context(self, sym: str) -> dict:
         e = self.e
-        st, p, _ = e.active_strategy(sym)
-        c = e.market.candles(sym, max(600, st.warmup(p) + 50))
-        i = len(c["close"]) - 1
+        st, p, validated = e.active_strategy(sym)
+        c = e.market.candles(sym)
+        key = (int(c["ts"][-1]) if len(c["ts"]) else 0, st.name, json.dumps(p, sort_keys=True))
+        cached = self._ctx_cache.get(sym)
+        if cached and cached["key"] == key:
+            return cached
+        ind = st.prepare(c, p)
+        out = signal_outcomes(c, st, p, e.s, ind)
+        out["ts"] = c["ts"]
+        cx = dict(key=key, c=c, st=st, p=p, ind=ind, f=features(c, e.s), out=out, i=len(c["close"]) - 1,
+                  validated=validated)
+        self._ctx_cache[sym] = cx
+        return cx
+
+    def _cases(self, sym: str, cx: dict, candle_ts: int) -> list[dict]:
+        e, st, p, ind, i = self.e, cx["st"], cx["p"], cx["ind"], cx["i"]
         if i < st.warmup(p):
             return []
-        ind = st.prepare(c, p)
-        price = float(c["close"][i])
-        out = []
-        has_open = e.db.one("SELECT 1 FROM trades WHERE symbol=? AND status='OPEN'", (sym,))
-        if has_open:
-            why = st.exit(ind, i, p)
-            if why:
-                out.append(dict(action="SELL", symbol=sym, price=price, stop=0.0, tp=0.0, reason=why))
+        price = float(cx["c"]["close"][i])
+        t = e.db.one("SELECT * FROM trades WHERE symbol=? AND status='OPEN' AND mode='paper'", (sym,))
+        if t:
+            return [dict(type="gestion", symbol=sym, trade=t, price=price, candle_ts=candle_ts,
+                         exit_signal=st.exit(ind, i, p))]
+        en = st.entry(ind, i, p)
+        if not en:
+            return []
+        cid = f"{sym}:{st.name}:{candle_ts}:BUY"
+        cur = e.db.execute("INSERT INTO signals(ts,symbol,action,strategy,price,stop,take_profit,reason,decision)"
+                           " VALUES(?,?,?,?,?,?,?,?, 'pendiente')",
+                           (candle_ts, sym, "BUY", st.name, price, float(en[0]), float(en[1]), en[2]))
+        return [dict(type="entrada", symbol=sym, price=price, stop=float(en[0]), tp=float(en[1]), reason=en[2],
+                     client_id=cid, signal_id=cur.lastrowid, candle_ts=candle_ts)]
+
+    def _verdict(self, cs: dict, cx: dict) -> None:
+        e, s = self.e, self.e.s
+        if cs["type"] == "entrada":
+            req = OrderRequest(cs["client_id"], cs["symbol"], "BUY", cs["price"], cs["stop"], cs["tp"],
+                               ts=int(time.time()))
+            dec = e.risk.evaluate(req, e.account(cs["client_id"]))
+            cs["req"] = req
+            cs["verdict"] = entry_council(cx["f"], cx["out"], cx["i"], cs["price"], cs["stop"], cs["tp"], dec, s)
         else:
-            en = st.entry(ind, i, p)
-            if en:
-                out.append(dict(action="BUY", symbol=sym, price=price, stop=float(en[0]), tp=float(en[1]),
-                                reason=en[2]))
-        for o in out:
-            o.update(strategy=st.name, client_id=f"{sym}:{st.name}:{candle_ts}:{o['action']}")
-            cur = e.db.execute("INSERT INTO signals(ts,symbol,action,strategy,price,stop,take_profit,reason,decision)"
-                               " VALUES(?,?,?,?,?,?,?,?, 'pendiente')",
-                               (candle_ts, sym, o["action"], st.name, price, o["stop"], o["tp"], o["reason"]))
-            o["signal_id"] = cur.lastrowid
-        return out
+            trail = cx["ind"].get("trail")
+            cs["verdict"] = position_council(cx["f"], cx["i"], cs["trade"], s, cs["exit_signal"],
+                                             float(trail[cx["i"]]) if trail is not None else None)
+
+    def _decide(self, cs: dict, cx: dict) -> int:
+        e, v, sym = self.e, cs["verdict"], cs["symbol"]
+        did = e.record_decision(sym, cs["candle_ts"], cx["st"].name, cs["price"], v)
+        coord = v["votes"]["coordinador"]["text"]
+        quiet = v["action"] == "MANTENER"
+        if not quiet:
+            for who in ("analista", "estratega", "ingeniero"):
+                self.bus.publish(dict(kind="message", agent=who, target="coordinador",
+                                      message=f"{sym}: {v['votes'][who]['text']}"))
+        self.bus.publish(dict(kind="decision", agent="coordinador", message=f"{sym} → {coord}", target=sym))
+        if cs["type"] == "entrada":
+            ok = v["action"] == "COMPRAR"
+            done = 0
+            if ok:
+                d = e.submit(cs["req"], strategy=cx["st"].name, actor="coordinador", reason=cs["reason"],
+                             decision_id=did)
+                done = int(d.approved)
+                why = d.reason
+            else:
+                why = coord
+            e.db.execute("UPDATE signals SET decision=?, decision_reason=? WHERE id=?",
+                         ("aprobada" if done else "rechazada", why, cs["signal_id"]))
+            return done
+        t, act = cs["trade"], v["action"]
+        done = 0
+        if v.get("new_stop"):
+            done += int(e.broker.raise_stop(t["id"], v["new_stop"]))
+        if act == "CERRAR":
+            done += int(e.submit(OrderRequest(f"{sym}:close:{cs['candle_ts']}", sym, "SELL", cs["price"]),
+                                 actor="coordinador", reason=coord[:120]).approved)
+        elif act in ("REDUCIR", "VENDER PARCIAL"):
+            done += int(e.submit(OrderRequest(f"{sym}:part:{cs['candle_ts']}", sym, "SELL", cs["price"]),
+                                 actor="coordinador", reason=coord[:120], fraction=0.5).approved)
+        return done
 
     # ---------- Ingeniero: backtesting y optimización ----------
     def trigger_backtest(self, symbol: str, strategy: str | None = None):

@@ -87,7 +87,7 @@ function onEvent(ev) {
     $("#swarm-active").textContent = `${ev.active ?? "?"}/${S?.swarm.max_active ?? 2} agentes activos`;
     if (ev.state === "error") feed(ev);
   } else if (ev.kind === "message") { animateMessage(ev.agent, ev.target); feed(ev); }
-  else { feed(ev); if (["trade", "cycle", "swarm", "system"].includes(ev.kind)) refresh(); }
+  else { feed(ev); if (["trade", "cycle", "swarm", "system"].includes(ev.kind)) { refresh(); loadCouncil(); loadLearning(); } }
 }
 function connect() {
   const es = new EventSource("/api/events" + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""));
@@ -199,6 +199,33 @@ function refresh() {
   return refreshing;
 }
 
+// ---------- Consejo y aprendizaje ----------
+const AG = { analista: "Atlas · Analista", estratega: "Orion · Estratega", ingeniero: "Vega · Ingeniero", auditor: "Égida · Auditor", coordinador: "Nexo · Coordinador" };
+const pct = (v) => (v == null ? "—" : Math.round(v * 100) + " %");
+async function loadCouncil() {
+  let rows;
+  try { rows = await api("/api/decisions?limit=25"); } catch (_) { return; }
+  const open = new Set([...document.querySelectorAll("#council details[open]")].map((d) => d.dataset.id));
+  $("#council").innerHTML = rows.length ? rows.map((d) => {
+    const tagc = d.action === "COMPRAR" ? "ok" : d.action.startsWith("NO") ? "wait" : d.action === "CERRAR" ? "bad" : "";
+    const res = d.evaluated_ts ? `<span class="tag ${d.correct === 1 ? "ok" : d.correct === 0 ? "bad" : ""}">${esc(d.lesson || "evaluada")}</span>` : `<span class="meta">pendiente de evaluar</span>`;
+    const votes = Object.entries(d.votes || {}).map(([k, v]) => `<div class="vote"><b class="${!v.ok ? "no" : v.warn ? "" : "yes"}">${esc(AG[k] || k)}${v.veto ? " · VETO" : v.warn ? " · aviso" : ""}</b><span>${esc(v.text)}</span></div>`).join("");
+    return `<details class="dec" data-id="${d.id}" ${open.has(String(d.id)) ? "open" : ""}><summary><span class="tag ${tagc}">${esc(d.action)}</span><b>${esc(d.symbol)}</b><span class="meta">${dt(d.ts)} · prob. ${d.kind === "entrada" ? "acierto" : "subida"} ${pct(d.probability)} · riesgo máx. ${eur(d.max_risk)} · esperado ${eur(d.expected_eur)}</span>${res}</summary>${votes}<div class="vote"><b>Alternativas descartadas</b><span>${esc((d.alternatives || []).join(", ") || "—")}</span></div></details>`;
+  }).join("") : `<div class="empty">Aún no hay decisiones. El consejo se reúne con cada vela nueva.</div>`;
+}
+async function loadLearning() {
+  let L;
+  try { L = await api("/api/learning"); } catch (_) { return; }
+  const box = (t, x, extra) => `<div class="box">${t}<b>${x.n ? pct(x.accuracy) : "—"}</b><span class="muted">${x.n} evaluadas${extra || ""}</span></div>`;
+  const bh = L.benchmark_equity;
+  $("#learning").innerHTML =
+    box("Acierto al comprar", L.buys, L.buys.n ? ` · prob. prevista ${pct(L.buys.predicted_p)} · ${L.buys.avg_r != null ? L.buys.avg_r.toFixed(2) + "R medio" : ""}` : "") +
+    box("Acierto al NO comprar", L.skips, " · acierto = la señal habría perdido") +
+    box("Acierto al gestionar", L.manage, " · mantener/cerrar frente al precio posterior") +
+    `<div class="box">Frente a comprar y mantener<b class="${cls(L.equity - (bh || L.equity))}">${bh ? signed(L.equity - bh) : "—"}</b><span class="muted">CryptoPilot ${eur(L.equity)} · referencia ${eur(bh)}</span></div>` +
+    `<div class="box lessons"><span class="muted">${esc(L.note)} Decisiones: ${L.total} (${L.pending} pendientes).</span>${(L.lessons || []).map((x) => `<div class="vote"><b>${esc(x.symbol)} · ${esc(x.action)}</b><span>${esc(x.lesson)}</span></div>`).join("")}</div>`;
+}
+
 // ---------- Gráfica ----------
 async function drawChart() {
   [...$("#sym-tabs").children].forEach((b) => b.classList.toggle("on", b.textContent === symbol));
@@ -278,5 +305,7 @@ $("#ask").onsubmit = async (e) => {
 // Historial inicial del feed, luego eventos en vivo. Sondeo ligero solo como respaldo.
 api("/api/history?limit=40").then((rows) => rows.reverse().forEach(feed)).catch(() => {});
 refresh().then(connect);
+loadCouncil(); loadLearning();
+setInterval(() => { loadCouncil(); loadLearning(); }, 60000);
 setInterval(refresh, 30000);
 setInterval(() => symbol && drawChart(), 60000);

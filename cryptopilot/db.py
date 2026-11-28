@@ -31,7 +31,14 @@ CREATE TABLE IF NOT EXISTS backtests(id INTEGER PRIMARY KEY, ts INTEGER, symbol 
   strategy TEXT, params TEXT, in_sample TEXT, out_sample TEXT, passed INTEGER, data_source TEXT);
 CREATE TABLE IF NOT EXISTS equity(ts INTEGER PRIMARY KEY, equity REAL);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY, ts INTEGER, candle_ts INTEGER, symbol TEXT,
+  kind TEXT, action TEXT, strategy TEXT, price REAL, probability REAL, max_risk REAL, expected_eur REAL,
+  votes TEXT, alternatives TEXT, stats TEXT, trade_id INTEGER, outcome_eur REAL, outcome_r REAL,
+  correct INTEGER, evaluated_ts INTEGER, lesson TEXT);
+CREATE INDEX IF NOT EXISTS decisions_eval ON decisions(evaluated_ts, kind);
 """
+
+MIGRATIONS = [("trades", "partial", "INTEGER DEFAULT 0"), ("trades", "decision_id", "INTEGER")]
 
 
 class DB:
@@ -46,6 +53,10 @@ class DB:
                 self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.execute("PRAGMA foreign_keys=ON")
             self.conn.executescript(SCHEMA)
+            for table, col, decl in MIGRATIONS:  # añade columnas nuevas sin tocar los datos existentes
+                cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+                if col not in cols:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
         with self.lock:

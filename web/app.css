@@ -100,6 +100,18 @@ th,td{padding:6px 8px;border-bottom:1px solid #17244a;white-space:nowrap}
 .tag.ok{color:var(--ok);border-color:#065f46}.tag.bad{color:var(--bad);border-color:#7f1d1d}.tag.wait{color:var(--warn)}
 .meter{margin:8px 0}.meter div:first-child{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:3px}
 .rowline{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #17244a;font-size:13px}
+.council{display:flex;flex-direction:column;gap:8px;max-height:520px;overflow:auto}
+.dec{border:1px solid var(--line);border-radius:10px;background:#0a1124;padding:8px 10px}
+.dec summary{cursor:pointer;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;list-style:none}
+.dec summary::-webkit-details-marker{display:none}
+.dec .meta{color:var(--muted);font-size:12px}
+.vote{display:grid;grid-template-columns:110px 1fr;gap:8px;font-size:12.5px;padding:5px 0;border-top:1px dashed #17244a}
+.vote b{font-weight:600}.vote .no{color:var(--bad)}.vote .yes{color:var(--ok)}
+.learn{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.learn .box{border:1px solid var(--line);border-radius:10px;padding:10px;background:#0a1124;font-size:12.5px}
+.learn .box b{display:block;font-size:18px;margin:2px 0}
+.learn .lessons{grid-column:1/-1}
+@media (max-width:700px){.vote{grid-template-columns:1fr}}
 .cfg{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px}
 .cfg label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);flex:1;min-width:120px}
 .cfg input{width:100%}

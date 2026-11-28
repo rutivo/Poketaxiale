@@ -185,3 +185,104 @@ def walk_forward(c: dict, strategy: Strategy, s: Settings, folds: int = 4, train
                    win_rate=round(sum(t["win_rate"] * t["trades"] for t in tests) / trades, 1) if trades else 0.0)
     return dict(params=last_params, folds=fold_res, out_sample=summary, passed=passed,
                 reason=f"{pos_folds}/{folds} tramos positivos, {trades} operaciones fuera de muestra")
+
+
+def run_backtest_council(c: dict, strategy: Strategy, params: dict, s: Settings, start: int = 0,
+                         end: int | None = None, symbol: str = "X", ctx: dict | None = None,
+                         use_entry: bool = True, use_manage: bool = True, rules: dict | None = None) -> dict:
+    """Igual que `run_backtest` pero cada compra pasa por el consejo y cada vela abierta se gestiona con él
+    (mantener, cerrar, reducir, vender parcial, subir stop). Sin mirar al futuro: el consejo solo usa datos <= i."""
+    from .council import entry_council, features, position_council, signal_outcomes
+    n = len(c["close"])
+    end = n if end is None else min(end, n)
+    if ctx is None:
+        ind = strategy.prepare(c, params)
+        ctx = dict(ind=ind, f=features(c, s), out=signal_outcomes(c, strategy, params, s, ind))
+    ind, f, out = ctx["ind"], ctx["f"], ctx["out"]
+    risk = RiskEngine(s)
+    o, h, l, cl, ts = c["open"], c["high"], c["low"], c["close"], c["ts"]
+    cash, peak = s.initial_capital, s.initial_capital
+    pos, pending = None, None
+    trades, curve, actions = [], [], {}
+    day_pnl: dict[int, float] = {}
+    last_entry: dict[str, int] = {}
+
+    def sell(i, price, reason, frac=1.0):
+        nonlocal cash, pos
+        q = pos["qty"] * frac
+        fill = sell_fill(price, s)
+        gross = fill * q
+        fee = gross * s.fee_rate
+        cost = pos["cost"] * frac
+        pnl = gross - fee - cost
+        cash += gross - fee
+        d = int(ts[i]) // 86400
+        day_pnl[d] = day_pnl.get(d, 0.0) + pnl
+        trades.append(dict(entry_ts=pos["ts"], exit_ts=int(ts[i]), pnl=pnl, fees=pos["fee"] * frac + fee,
+                           reason=reason))
+        if frac >= 0.999:
+            pos = None
+        else:
+            pos["qty"] -= q
+            pos["cost"] -= cost
+            pos["fee"] -= pos["fee"] * frac
+            pos["risk_eur"] *= (1 - frac)
+            pos["partial"] = True
+
+    for i in range(max(start, strategy.warmup(params)), end):
+        if pending is not None and pos is None:
+            stop, tp = pending
+            pending = None
+            if o[i] > stop:
+                acc = Account(equity=cash, cash=cash, peak_equity=peak,
+                              realized_today=day_pnl.get(int(ts[i]) // 86400, 0.0), last_entry_ts=last_entry)
+                dec = risk.evaluate(OrderRequest(f"bt{i}", symbol, "BUY", o[i], stop, tp, ts=int(ts[i])), acc)
+                if dec.approved:
+                    fill = buy_fill(o[i], s)
+                    fee = fill * dec.qty * s.fee_rate
+                    cash -= fill * dec.qty + fee
+                    pos = dict(qty=dec.qty, entry_price=fill, fee=fee, entry_fee=fee, cost=fill * dec.qty + fee,
+                               stop=stop, tp=tp, ts=int(ts[i]), risk_eur=dec.risk_eur, partial=False)
+                    last_entry[symbol] = int(ts[i])
+        if pos is not None:
+            if o[i] <= pos["stop"]:
+                sell(i, o[i], "stop (hueco)")
+            elif l[i] <= pos["stop"]:
+                sell(i, pos["stop"], "stop-loss")
+            elif o[i] >= pos["tp"]:
+                sell(i, o[i], "objetivo (hueco)")
+            elif h[i] >= pos["tp"]:
+                sell(i, pos["tp"], "objetivo")
+        if pos is not None and use_manage:
+            trail = ind.get("trail")
+            v = position_council(f, i, dict(pos, entry_fee=pos["fee"]), s, strategy.exit(ind, i, params),
+                                 float(trail[i]) if trail is not None else None, rules=rules)
+            a = v["action"]
+            actions[a] = actions.get(a, 0) + 1
+            if v["new_stop"]:
+                pos["stop"] = max(pos["stop"], v["new_stop"])
+            if a == "CERRAR":
+                sell(i, cl[i], "consejo: cerrar")
+            elif a in ("REDUCIR", "VENDER PARCIAL"):
+                sell(i, cl[i], f"consejo: {a.lower()}", 0.5)
+        if pos is None and pending is None and i < end - 1:
+            e = strategy.entry(ind, i, params)
+            if e and not use_entry:
+                pending = (e[0], e[1])
+            elif e:
+                acc = Account(equity=cash, cash=cash, peak_equity=peak,
+                              realized_today=day_pnl.get(int(ts[i]) // 86400, 0.0), last_entry_ts=last_entry)
+                dec = risk.evaluate(OrderRequest(f"bc{i}", symbol, "BUY", cl[i], e[0], e[1], ts=int(ts[i])), acc)
+                v = entry_council(f, out, i, cl[i], e[0], e[1], dec, s, rules=rules)
+                actions[v["action"]] = actions.get(v["action"], 0) + 1
+                if v["action"] == "COMPRAR" or not use_entry:
+                    pending = (e[0], e[1])
+        eq = cash + (pos["qty"] * cl[i] if pos else 0.0)
+        peak = max(peak, eq)
+        curve.append(eq)
+    if pos is not None:
+        sell(end - 1, cl[end - 1], "fin del periodo")
+        curve[-1] = cash
+    m = metrics(trades, curve, s)
+    m["actions"] = actions
+    return m

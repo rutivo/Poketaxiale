@@ -70,7 +70,8 @@ class Engine:
         return st, dict(st.defaults), False
 
     # ---------- Órdenes ----------
-    def submit(self, req: OrderRequest, strategy: str = "", actor: str = "motor", reason: str = "cierre") -> Decision:
+    def submit(self, req: OrderRequest, strategy: str = "", actor: str = "motor", reason: str = "cierre",
+               decision_id: int | None = None, fraction: float = 1.0) -> Decision:
         dec = self.risk.evaluate(req, self.account(req.client_id))
         self.db.audit(actor, f"RISK_{'OK' if dec.approved else 'REJECT'}",
                       dict(symbol=req.symbol, side=req.side, reason=dec.reason, qty=dec.qty))
@@ -80,10 +81,13 @@ class Engine:
             if req.side == "BUY":
                 self.broker.buy(client_id=req.client_id, symbol=req.symbol, qty=dec.qty, price=req.price,
                                 stop=req.stop, take_profit=req.take_profit, strategy=strategy, risk_eur=dec.risk_eur,
-                                ts=req.ts or None)
+                                ts=req.ts or None, decision_id=decision_id)
             else:
                 t = self.db.one("SELECT id FROM trades WHERE symbol=? AND status='OPEN' AND mode='paper'", (req.symbol,))
-                self.broker.sell(t["id"], req.price, reason, req.ts or None)
+                if fraction < 1.0:
+                    self.broker.sell_partial(t["id"], fraction, req.price, reason, req.ts or None)
+                else:
+                    self.broker.sell(t["id"], req.price, reason, req.ts or None)
         except Exception as e:  # cualquier fallo de ejecución es crítico y queda auditado
             self.db.audit(actor, "EXEC_ERROR", dict(symbol=req.symbol, error=str(e)), level="critical")
             return Decision(False, f"Error de ejecución: {e}")
@@ -130,6 +134,17 @@ class Engine:
         self.db.kv_set("kill_switch", False)
         self.db.kv_set("peak_equity", self.equity())  # nuevo punto de referencia tras revisión manual
         self.db.audit(actor, "EMERGENCY_OFF", "rearme manual")
+
+    # ---------- Consejo: registro de decisiones ----------
+    def record_decision(self, symbol: str, candle_ts: int, strategy: str, price: float, v: dict) -> int:
+        cur = self.db.execute(
+            "INSERT INTO decisions(ts,candle_ts,symbol,kind,action,strategy,price,probability,max_risk,expected_eur,"
+            "votes,alternatives,stats) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (int(time.time()), candle_ts, symbol, v["kind"], v["action"], strategy, price, v.get("probability"),
+             v.get("max_risk"), v.get("expected_eur"), json.dumps(v["votes"], ensure_ascii=False),
+             json.dumps(v.get("alternatives", []), ensure_ascii=False),
+             json.dumps(v.get("stats", {}), ensure_ascii=False, default=float)))
+        return cur.lastrowid
 
     # ---------- Ajustes de simulación ----------
     def reconfigure(self, capital: float, profile: str, actor: str = "usuario") -> dict:
