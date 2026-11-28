@@ -50,6 +50,8 @@ Navegador (HTML+JS, sin compilación)  ⇄  FastAPI (REST + eventos SSE)
 | Testnet spot | Sí | No pública (solo futuros) |
 | Pares en EUR | Sí | Sí |
 
+Notas: Kraken solo entrega las últimas 720 velas por intervalo (poco para backtesting). Para leer datos de Binance la app usa su servidor oficial de solo datos públicos `data-api.binance.vision`, que evita bloqueos por país (`CP_BINANCE_MIRROR=0` para desactivarlo).
+
 **Recomendación:** Binance para simulación y testnet (comisiones ~3 veces menores, decisivo con 100 €). Antes de la fase 6 hay que verificar comisiones vigentes y situación regulatoria en tu país (MiCA). Para cambiar: `CP_EXCHANGE=kraken CP_FEE=0.004`.
 
 ## Arrancar

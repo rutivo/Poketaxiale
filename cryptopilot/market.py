@@ -4,6 +4,7 @@ Solo se guardan velas CERRADAS. Si el exchange falla, NO se cambia a datos sint�
 """
 from __future__ import annotations
 
+import os
 import time
 import zlib
 
@@ -57,7 +58,20 @@ class MarketData:
     def _exchange(self):
         if self._ex is None:
             import ccxt  # import diferido: no se necesita en modo sintético
-            self._ex = getattr(ccxt, self.s.exchange)({"enableRateLimit": True})
+            # Solo mercados SPOT: no se cargan futuros ni margen
+            opts = {"enableRateLimit": True, "options": {"defaultType": "spot", "fetchMarkets": {"types": ["spot"]}}}
+            proxy = os.getenv("HTTPS_PROXY") or os.getenv("https_proxy")
+            if proxy:  # CCXT ignora las variables de entorno estándar; se respetan explícitamente
+                opts["httpsProxy"] = proxy
+            ex = getattr(ccxt, self.s.exchange)(opts)
+            if self.s.exchange == "binance" and os.getenv("CP_BINANCE_MIRROR", "1") == "1":
+                # Servidor oficial de solo datos públicos: evita bloqueos por país de api.binance.com
+                pub = ex.urls["api"].get("public", "")
+                ex.urls["api"]["public"] = pub.replace("api.binance.com", "data-api.binance.vision")
+            ca = os.getenv("REQUESTS_CA_BUNDLE") or os.getenv("SSL_CERT_FILE")
+            if ca and hasattr(ex, "session"):
+                ex.session.verify = ca
+            self._ex = ex
         return self._ex
 
     def last_ts(self, symbol: str) -> int | None:
