@@ -29,7 +29,6 @@ class Settings:
 
     # Riesgo (el motor de riesgo es la única puerta hacia el bróker)
     risk_per_trade_eur: float = 0.50
-    risk_per_trade_pct: float = 0.005
     max_open_positions: int = 2
     max_position_pct: float = 0.30
     max_exposure_pct: float = 0.60
@@ -58,6 +57,23 @@ class Settings:
 
     # Operativa real: NO existe bróker real en esta versión. Este valor no se lee de entorno a propósito.
     live_trading: bool = False
+
+    # Límites de lo que el usuario puede ajustar desde el panel (simulación)
+    CAPITAL_RANGE = (50.0, 100000.0)
+    RISK_RANGE = (0.10, 5.0)
+
+    def apply_user(self, capital: float, risk_eur: float) -> None:
+        lo, hi = self.CAPITAL_RANGE
+        if not lo <= capital <= hi:
+            raise ValueError(f"El capital debe estar entre {lo:.0f} € y {hi:.0f} €")
+        lo, hi = self.RISK_RANGE
+        if not lo <= risk_eur <= hi:
+            raise ValueError(f"El riesgo por operación debe estar entre {lo:.2f} € y {hi:.2f} €")
+        if risk_eur > 0.05 * capital:
+            raise ValueError("El riesgo por operación no puede superar el 5 % del capital")
+        self.initial_capital = float(capital)
+        self.risk_per_trade_eur = float(risk_eur)
+        self.daily_loss_limit_eur = max(2.0, 4 * risk_eur)  # 4 operaciones perdedoras seguidas
 
     def validate(self) -> None:
         if self.infra_cost_eur + self.llm_budget_eur > self.monthly_budget_eur:

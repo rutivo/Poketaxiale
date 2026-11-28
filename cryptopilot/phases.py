@@ -21,7 +21,7 @@ def criteria(db: DB, s: Settings) -> list[dict]:
     started = db.kv_get("paper_started")
     weeks = (time.time() - started) / 604800 if started else 0.0
     closed = db.one("SELECT COUNT(*) n, COALESCE(SUM(pnl),0) p FROM trades WHERE mode='paper' AND status='CLOSED'")
-    eq = [r["equity"] for r in db.query("SELECT equity FROM equity ORDER BY ts")]
+    eq = [r["equity"] for r in db.query("SELECT equity FROM equity WHERE ts>=? ORDER BY ts", (started or 0,))]
     peak, dd = 0.0, 0.0
     for e in eq:
         peak = max(peak, e)

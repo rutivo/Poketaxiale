@@ -32,6 +32,21 @@ Validación en 4 tramos de tiempo consecutivos, nunca vistos al ajustar, con com
 
 En el mismo periodo, comprar y mantener perdió entre −9 % y −55 % en 5 de 6 pares. La estrategia «ruptura en tendencia» es la **candidata por defecto** del paper trading. Es prometedora pero **no está demostrada**: ningún par por separado supera aún el listón (3 de 4 tramos positivos). El paper trading sirve justo para confirmarlo o descartarla.
 
+## Capital y riesgo (ajustables en el panel)
+
+En «Riesgo y protecciones → Ajustes de simulación» eliges el capital y el riesgo por operación (0,10–5 €, nunca más del 5 % del capital). La pérdida diaria máxima pasa a ser 4 veces el riesgo. Cambiar el capital reinicia la simulación; lo anterior se archiva.
+
+Cartera simulada con datos reales (6 pares, una sola cuenta, velas de 1 h, 104 días, estrategia candidata):
+
+| Capital | Riesgo/op | Resultado | Por día | Peor día | Caída máx. |
+|---|---|---|---|---|---|
+| 100 € | 0,50 € | +9,34 € | +0,09 € | −1,50 € | 9,1 % |
+| 100 € | 2 € | +9,33 € | +0,09 € | −7,53 € | 10,1 % (salta el freno) |
+| 500 € | 2 € | +36,45 € | +0,35 € | −8,00 € | 7,7 % |
+| 1.000 € | 2 € | +36,87 € | +0,35 € | −8,00 € | 4,2 % |
+
+Con velas de 4 h la misma estrategia **pierde** (−0,06 €/día con 1.000 €/2 €). Y esos 104 días son los mismos con los que se eligió la estrategia, así que el resultado es optimista. Conclusión: con 100 € subir el riesgo no aporta (lo limita el tamaño máximo de posición); para que 2 € de riesgo tengan efecto hacen falta unos 500 €.
+
 ## Arquitectura (mínima, un solo proceso)
 
 ```

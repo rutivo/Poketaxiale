@@ -168,6 +168,8 @@ function render(s) {
   table($("#t-signals"), ["Vela", "Par", "Acción", "Estado", "Motivo"], s.signals.map((g) => [dt(g.ts), esc(g.symbol), g.action === "BUY" ? "Compra" : "Venta", `<span class="tag ${g.decision === "aprobada" ? "ok" : g.decision === "rechazada" ? "bad" : "wait"}" title="${esc(g.decision_reason)}">${esc(g.decision)}</span>`, esc(g.decision_reason || g.reason)]), "Aún no hay señales");
   table($("#t-hist"), ["Cierre", "Par", "Estrategia", "Entrada", "Salida", "Comisiones", "Resultado", "Motivo"], s.history.map((t) => [dt(t.exit_ts), esc(t.symbol), esc(t.strategy), eur(t.entry_price), eur(t.exit_price), eur(t.entry_fee + t.exit_fee, 3), `<span class="${cls(t.pnl)}">${signed(t.pnl)}</span>`, esc(t.exit_reason)]), "Sin operaciones cerradas");
 
+  const cap = $("#cfg-cap"), rk = $("#cfg-risk");
+  if (document.activeElement !== cap && document.activeElement !== rk) { cap.value = s.settings.capital; rk.value = s.settings.risk_eur; }
   const L = s.limits;
   $("#risk").innerHTML = meter("Pérdida hoy", Math.max(0, -s.realized_today), L.daily_loss, eur) + meter("Drawdown", Math.max(0, s.drawdown_pct), L.max_dd, (v) => v.toFixed(1) + " %") + meter("Exposición", s.exposure, L.max_exposure, eur) + meter("Posiciones", s.open.length, L.max_open, (v) => String(v)) +
     `<div class="rowline"><span>Riesgo máx. por operación</span><b>${eur(L.risk_per_trade)}</b></div><div class="rowline"><span>Botón de emergencia</span><b class="${s.kill_switch ? "neg" : "pos"}">${s.kill_switch ? "ACTIVO" : "Inactivo"}</b></div><div class="rowline"><span>Dinero real</span><b class="pos">Desactivado</b></div>`;
@@ -250,6 +252,20 @@ async function rearm() {
 $("#btn-bt").onclick = async () => {
   try { const r = await api("/api/backtest", { method: "POST", body: JSON.stringify({ symbol: $("#bt-sym").value, strategy: $("#bt-strat").value || null }) }); feed({ ts: Date.now() / 1000, message: r.message }); }
   catch (e) { feed({ ts: Date.now() / 1000, message: e.message }); }
+};
+$("#cfg").onsubmit = async (e) => {
+  e.preventDefault();
+  const capital = parseFloat($("#cfg-cap").value), risk_eur = parseFloat($("#cfg-risk").value);
+  let confirmText = "";
+  if (S && Math.abs(capital - S.settings.capital) > 1e-9) {
+    confirmText = prompt(`Cambiar el capital a ${eur(capital)} reinicia la simulación: se cierran las posiciones simuladas y lo anterior queda archivado. Escribe REINICIAR para confirmar`);
+    if (confirmText == null) return;
+  }
+  try {
+    const r = await api("/api/settings", { method: "POST", body: JSON.stringify({ capital, risk_eur, confirm: confirmText }) });
+    $("#cfg-msg").textContent = `Guardado: riesgo ${eur(r.risk_eur)} por operación, pérdida máxima diaria ${eur(r.daily_loss)}${r.restarted ? " · simulación reiniciada" : ""}.`;
+    refresh();
+  } catch (err) { $("#cfg-msg").textContent = err.message; }
 };
 $("#ask").onsubmit = async (e) => {
   e.preventDefault(); const q = $("#ask-q").value.trim(); if (!q) return;

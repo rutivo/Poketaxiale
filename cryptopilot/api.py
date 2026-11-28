@@ -34,6 +34,12 @@ class ConfirmIn(BaseModel):
     confirm: str = ""
 
 
+class SettingsIn(BaseModel):
+    capital: float
+    risk_eur: float
+    confirm: str = ""
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
@@ -206,6 +212,19 @@ def create_app(s: Settings | None = None) -> FastAPI:
         engine.reset_emergency()
         bus.publish(dict(kind="system", message="Emergencia desactivada manualmente"))
         return dict(ok=True)
+
+    @app.post("/api/settings")
+    def settings_(b: SettingsIn):
+        if abs(b.capital - s.initial_capital) > 1e-9 and b.confirm != "REINICIAR":
+            raise HTTPException(400, "Cambiar el capital reinicia la simulación (lo anterior se archiva). "
+                                     "Escribe REINICIAR para confirmar")
+        try:
+            r = engine.reconfigure(b.capital, b.risk_eur)
+        except ValueError as ex:
+            raise HTTPException(400, str(ex))
+        bus.publish(dict(kind="system", message=f"Ajustes: capital {b.capital:.0f} €, riesgo {b.risk_eur:.2f} €/op"
+                                                + (" · simulación reiniciada" if r["restarted"] else "")))
+        return dict(ok=True, **r)
 
     @app.post("/api/ask")
     async def ask(a: AskIn):

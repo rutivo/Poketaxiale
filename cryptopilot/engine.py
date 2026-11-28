@@ -20,6 +20,9 @@ class Engine:
         s.validate()
         self.s = s
         self.db = db or DB(s.db_path)
+        user = self.db.kv_get("user_settings")
+        if user:
+            s.apply_user(user["capital"], user["risk_eur"])
         self.market = MarketData(self.db, s)
         self.risk = RiskEngine(s)
         self.broker = PaperBroker(self.db, s)
@@ -45,13 +48,13 @@ class Engine:
 
     def realized_today(self) -> float:
         day0 = int(time.time()) // 86400 * 86400
-        return self.db.one("SELECT COALESCE(SUM(pnl),0) p FROM trades WHERE status='CLOSED' AND exit_ts>=?",
+        return self.db.one("SELECT COALESCE(SUM(pnl),0) p FROM trades WHERE mode='paper' AND status='CLOSED' AND exit_ts>=?",
                            (day0,))["p"]
 
     def account(self, client_id: str = "") -> Account:
         prices = self.prices()
         opens = self.open_trades()
-        last = {r["symbol"]: r["t"] for r in self.db.query("SELECT symbol, MAX(entry_ts) t FROM trades GROUP BY symbol")}
+        last = {r["symbol"]: r["t"] for r in self.db.query("SELECT symbol, MAX(entry_ts) t FROM trades WHERE mode='paper' GROUP BY symbol")}
         known = {client_id} if client_id and self.db.one("SELECT 1 FROM trades WHERE client_id=?", (client_id,)) else set()
         return Account(
             equity=self.equity(prices), cash=self.db.kv_get("cash"), peak_equity=self.db.kv_get("peak_equity"),
@@ -128,13 +131,36 @@ class Engine:
         self.db.kv_set("peak_equity", self.equity())  # nuevo punto de referencia tras revisión manual
         self.db.audit(actor, "EMERGENCY_OFF", "rearme manual")
 
+    # ---------- Ajustes de simulación ----------
+    def reconfigure(self, capital: float, risk_eur: float, actor: str = "usuario") -> dict:
+        """Cambia riesgo (inmediato) y capital (reinicia la simulación). Nada se borra: se archiva."""
+        old_cap = self.s.initial_capital
+        probe = Settings(**{k: getattr(self.s, k) for k in self.s.__dataclass_fields__})
+        probe.apply_user(capital, risk_eur)  # valida antes de tocar nada
+        restarted = abs(capital - old_cap) > 1e-9
+        if restarted:
+            prices = self.prices()
+            for t in self.open_trades():
+                self.broker.sell(t["id"], prices.get(t["symbol"], t["entry_price"]), "reinicio de simulación")
+            with self.db.tx():
+                n = self.db.execute("UPDATE trades SET mode='archivo' WHERE mode='paper'").rowcount
+                self.db.kv_set("cash", float(capital))
+                self.db.kv_set("peak_equity", float(capital))
+                self.db.kv_set("paper_started", int(time.time()))
+                self.db.audit(actor, "SIM_RESTART", dict(old_capital=old_cap, capital=capital, archived=n))
+        self.s.apply_user(capital, risk_eur)
+        self.db.kv_set("user_settings", dict(capital=float(capital), risk_eur=float(risk_eur)))
+        self.db.audit(actor, "SETTINGS", dict(capital=capital, risk_eur=risk_eur,
+                                              daily_loss=self.s.daily_loss_limit_eur))
+        return dict(restarted=restarted, capital=capital, risk_eur=risk_eur, daily_loss=self.s.daily_loss_limit_eur)
+
     # ---------- Vista para el panel ----------
     def snapshot(self) -> dict:
         prices = self.prices()
         opens = self.open_trades()
         eq = self.equity(prices)
         cash = self.db.kv_get("cash")
-        realized = self.db.one("SELECT COALESCE(SUM(pnl),0) p, COUNT(*) n FROM trades WHERE status='CLOSED'")
+        realized = self.db.one("SELECT COALESCE(SUM(pnl),0) p, COUNT(*) n FROM trades WHERE mode='paper' AND status='CLOSED'")
         unreal = sum(t["qty"] * (prices.get(t["symbol"], t["entry_price"]) * (1 - self.s.slippage) * (1 - self.s.fee_rate)
                                  - t["entry_price"]) - t["entry_fee"] for t in opens)
         exposure = sum(t["qty"] * prices.get(t["symbol"], t["entry_price"]) for t in opens)
@@ -151,8 +177,10 @@ class Engine:
             open_risk=sum(t["risk_eur"] or 0 for t in opens),
             drawdown_pct=(1 - eq / peak) * 100 if peak else 0, realized_today=self.realized_today(),
             kill_switch=bool(self.db.kv_get("kill_switch")), strategies=strategies,
-            history=self.db.query("SELECT * FROM trades WHERE status='CLOSED' ORDER BY exit_ts DESC LIMIT 30"),
+            history=self.db.query("SELECT * FROM trades WHERE mode='paper' AND status='CLOSED' ORDER BY exit_ts DESC LIMIT 30"),
             signals=self.db.query("SELECT * FROM signals ORDER BY id DESC LIMIT 20"),
+            settings=dict(capital=self.s.initial_capital, risk_eur=self.s.risk_per_trade_eur,
+                          capital_range=self.s.CAPITAL_RANGE, risk_range=self.s.RISK_RANGE),
             limits=dict(risk_per_trade=self.risk.risk_budget(eq), daily_loss=self.s.daily_loss_limit_eur,
                         max_dd=self.s.max_drawdown_pct * 100, max_exposure=self.s.max_exposure_pct * eq,
                         max_open=self.s.max_open_positions),
